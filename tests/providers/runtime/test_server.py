@@ -16,6 +16,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from tests.support import ADDON_ROOT, load_module as _load_module
 
 
@@ -30,7 +32,7 @@ _register_package.__path__ = [str(ADDON_ROOT)]
 sys.modules[PACKAGE_NAME] = _register_package
 
 runtime_pkg = types.ModuleType(f"{PACKAGE_NAME}.providers")
-runtime_pkg.__path__ = [str(ROOT_DIR / "..")]
+runtime_pkg.__path__ = [str(ROOT_DIR)]
 sys.modules[f"{PACKAGE_NAME}.providers"] = runtime_pkg
 
 runtime_mod = types.ModuleType(f"{PACKAGE_NAME}.providers.runtime")
@@ -642,15 +644,15 @@ class SupervisorHostPortTests(unittest.TestCase):
 		"""A URL without a port keeps the constructor-provided defaults."""
 		self.supervisor.configure(endpoint_provider=lambda: "http://127.0.0.1")
 		self.assertEqual(
-			self.supervisor._effective_host_port(),  # pylint: disable=protected-access
+			self.supervisor._effective_host_port(strict=False),  # pylint: disable=protected-access
 			("127.0.0.1", 9379),
 		)
 
 	def test_falls_back_to_defaults_when_settings_raise(self) -> None:
-		"""A failing settings read must not break server startup."""
+		"""A failing settings read must not break passive status."""
 		self.supervisor.configure(endpoint_provider=lambda: (_ for _ in ()).throw(RuntimeError("boom")))
 		self.assertEqual(
-			self.supervisor._effective_host_port(),  # pylint: disable=protected-access
+			self.supervisor._effective_host_port(strict=False),  # pylint: disable=protected-access
 			("127.0.0.1", 9379),
 		)
 
@@ -730,3 +732,27 @@ class AdoptStateTests(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+def test_litert_endpoint_normalizes_listener_and_client_url():
+	assert server_module.resolve_litert_endpoint("http://localhost/v1/") == (
+		"127.0.0.1", 9379, "http://127.0.0.1:9379",
+	)
+	assert server_module.resolve_litert_endpoint("http://127.0.0.1:9388/v1") == (
+		"127.0.0.1", 9388, "http://127.0.0.1:9388",
+	)
+	for url in ("https://localhost:9379", "http://localhost/proxy", "http://192.0.2.1:9379"):
+		with pytest.raises(server_module.EndpointConfigurationError):
+			server_module.resolve_litert_endpoint(url)
+
+
+def test_worker_status_distinguishes_owned_configuration_from_adoption():
+	supervisor = LiteRTServerSupervisor(config_provider=lambda: {"default": {"max_num_tokens": 1024}})
+	identity = supervisor._configuration_identity({"default": {"max_num_tokens": 1024}}, "127.0.0.1", 9379)
+	status = types.SimpleNamespace(is_ready=True, is_adopted=False, startup_identity=identity)
+	assert supervisor.matches_current_configuration(status=status)
+	status.is_adopted = True
+	assert not supervisor.matches_current_configuration(status=status)
+	status.is_adopted = False
+	supervisor.configure(config_provider=lambda: {"default": {"max_num_tokens": 2048}})
+	assert not supervisor.matches_current_configuration(status=status)

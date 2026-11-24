@@ -30,7 +30,7 @@ from ...tools import build_function_tool_definition, normalize_tool_calls
 from ..config import OpenAICompatConfig
 from ..policy import get_provider_policy
 from ...config.settings import get_image_mime_type
-from ..endpoints import EndpointConfigurationError, resolve_openai_endpoints
+from ..endpoints import EndpointConfigurationError, resolve_litert_endpoint, resolve_openai_endpoints
 from ..interfaces import (
 	LLMProvider,
 	LLMProviderError,
@@ -170,7 +170,7 @@ class OpenAICompatProvider(LLMProvider):
 		self._provider_id = str(config.provider or "").strip() or "openai_compat"
 		try:
 			self._endpoints = resolve_openai_endpoints(
-				config.base_url,
+				resolve_litert_endpoint(config.base_url)[2] if self._is_litert_backend() else config.base_url,
 				config.chat_path,
 				config.models_path,
 			)
@@ -300,11 +300,11 @@ class OpenAICompatProvider(LLMProvider):
 			messages=messages,
 			temperature=sampling.temperature,
 			top_p=sampling.top_p,
-			max_tokens=sampling.max_tokens,
+			max_tokens=None if self._is_litert_backend() else sampling.max_tokens,
 			num_ctx=sampling.num_ctx,
 			top_k=sampling.top_k,
-			repeat_penalty=sampling.repeat_penalty,
-			extra_body=self._request_extra_body(model),
+			repeat_penalty=None if self._is_litert_backend() else sampling.repeat_penalty,
+			extra_body=self._request_extra_body(model, max_tokens=sampling.max_tokens),
 		)
 		choice = self._parse_choice(response)
 		return SummaryResponse(
@@ -343,11 +343,13 @@ class OpenAICompatProvider(LLMProvider):
 				messages=messages,
 				temperature=sampling.temperature,
 				top_p=sampling.top_p,
-				max_tokens=sampling.max_tokens,
+				max_tokens=None if self._is_litert_backend() else sampling.max_tokens,
 				num_ctx=sampling.num_ctx,
 				top_k=sampling.top_k,
-				repeat_penalty=sampling.repeat_penalty,
-				extra_body=self._request_extra_body(model, response_format=response_format),
+				repeat_penalty=None if self._is_litert_backend() else sampling.repeat_penalty,
+				extra_body=self._request_extra_body(
+					model, max_tokens=sampling.max_tokens, response_format=response_format,
+				),
 			)
 		except Exception as error:
 			# Older local servers may reject response_format while still
@@ -824,11 +826,11 @@ class OpenAICompatProvider(LLMProvider):
 			messages=messages,
 			temperature=sampling.temperature,
 			top_p=sampling.top_p,
-			max_tokens=sampling.max_tokens,
+			max_tokens=None if self._is_litert_backend() else sampling.max_tokens,
 			num_ctx=sampling.num_ctx,
 			top_k=sampling.top_k,
-			repeat_penalty=sampling.repeat_penalty,
-			extra_body=self._request_extra_body(model),
+			repeat_penalty=None if self._is_litert_backend() else sampling.repeat_penalty,
+			extra_body=self._request_extra_body(model, max_tokens=sampling.max_tokens),
 		)
 		choice = self._parse_choice(response)
 		return SummaryResponse(
@@ -875,11 +877,11 @@ class OpenAICompatProvider(LLMProvider):
 				tools=tool_defs,
 				temperature=sampling.temperature,
 				top_p=sampling.top_p,
-				max_tokens=sampling.max_tokens,
+				max_tokens=None if self._is_litert_backend() else sampling.max_tokens,
 				num_ctx=sampling.num_ctx,
 				top_k=sampling.top_k,
-				repeat_penalty=sampling.repeat_penalty,
-				extra_body=self._request_extra_body(model),
+				repeat_penalty=None if self._is_litert_backend() else sampling.repeat_penalty,
+				extra_body=self._request_extra_body(model, max_tokens=sampling.max_tokens),
 			)
 		except Exception as exc:
 			raise LLMProviderError(str(exc)) from exc
@@ -998,11 +1000,11 @@ class OpenAICompatProvider(LLMProvider):
 				tools=tools,
 				temperature=sampling.temperature,
 				top_p=sampling.top_p,
-				max_tokens=sampling.max_tokens,
+				max_tokens=None if self._is_litert_backend() else sampling.max_tokens,
 				num_ctx=sampling.num_ctx,
 				top_k=sampling.top_k,
-				repeat_penalty=sampling.repeat_penalty,
-				extra_body=self._request_extra_body(model),
+				repeat_penalty=None if self._is_litert_backend() else sampling.repeat_penalty,
+				extra_body=self._request_extra_body(model, max_tokens=sampling.max_tokens),
 			):
 				chunks.append(chunk)
 
@@ -1187,6 +1189,7 @@ class OpenAICompatProvider(LLMProvider):
 		model_id: str,
 		*,
 		response_format: dict[str, Any] | None = None,
+		max_tokens: int | None = None,
 	) -> dict[str, Any] | None:
 		"""Return backend-specific request controls.
 
@@ -1200,6 +1203,8 @@ class OpenAICompatProvider(LLMProvider):
 			# LiteRT-LM's OpenAI server maps reasoning_effort to
 			# ThinkingConfig(enable_thinking=...).
 			body: dict[str, Any] = {"reasoning_effort": "high" if enabled else "none"}
+			if max_tokens is not None:
+				body["max_completion_tokens"] = max_tokens
 			if response_format is not None:
 				body["response_format"] = response_format
 			return body

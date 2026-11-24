@@ -178,10 +178,7 @@ class ProviderReadinessService:
 			snapshot = model_catalog_cache.get_snapshot("litert-lm")
 			if snapshot.state in (CatalogState.READY, CatalogState.EMPTY):
 				available_ids = {m.id.lower() for m in snapshot.models}
-				from ..providers.litert_models import resolve_identity
-
-				resolved = resolve_identity(model_name).lower()
-				if resolved not in available_ids and model_name.lower() not in available_ids:
+				if model_name.lower() not in available_ids:
 					status = ConfiguredModelStatus(
 						model_id=model_name,
 						state=ConfiguredModelState.UNAVAILABLE,

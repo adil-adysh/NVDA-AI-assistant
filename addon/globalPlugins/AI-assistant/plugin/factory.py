@@ -20,7 +20,6 @@ from ..config.settings import (
 	get_embedding_page_chat_enabled,
 	get_litert_backend,
 	get_litert_cache,
-	get_litert_cpu_threads,
 	get_litert_server_url,
 	get_mcp_approved_tool_ids,
 	get_mcp_server_token,
@@ -63,7 +62,6 @@ def build_plugin_services() -> PluginServices:
 			get_all_model_sampling("litert-lm"),
 			backend=get_litert_backend(),
 			cache=get_litert_cache(),
-			cpu_thread_count=get_litert_cpu_threads(),
 		),
 		endpoint_provider=get_litert_server_url,
 	)

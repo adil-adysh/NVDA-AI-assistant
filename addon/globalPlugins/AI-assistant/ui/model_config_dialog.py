@@ -69,6 +69,12 @@ def _base_sampling(provider_id: str) -> ModelSamplingConfig:
 class ModelConfigureDialog(wx.Dialog):
 	"""Generic per-model sampling configuration dialog."""
 
+	def _sampling_fields(self):
+		fields = (*MODEL_CONFIG_FIELDS, *getattr(self, "_extra_fields", ()))
+		if self._provider_id == "litert-lm":
+			return tuple(field for field in fields if field.id != "repeat_penalty")
+		return fields
+
 	def __init__(
 		self,
 		parent: wx.Window,
@@ -134,10 +140,10 @@ class ModelConfigureDialog(wx.Dialog):
 		s_helper.addItem(override_hint)
 		if self._provider_id == "litert-lm":
 			s_helper.addItem(wx.StaticText(
-				self, label=_("Managed LiteRT-LM uses the saved context window on the next AI request."),
+				self, label=_("Saving a new context window restarts the running managed LiteRT-LM server."),
 			))
 
-		for spec in (*MODEL_CONFIG_FIELDS, *getattr(self, "_extra_fields", ())):
+		for spec in self._sampling_fields():
 			# Use NVDA's LabeledControlHelper so the label and text
 			# control are properly associated for screen readers and
 			# the label's enabled/disabled state tracks the control.
@@ -206,7 +212,7 @@ class ModelConfigureDialog(wx.Dialog):
 		focus is assigned.  Falls back to the OK button when every
 		field is disabled.
 		"""
-		for spec in (*MODEL_CONFIG_FIELDS, *getattr(self, "_extra_fields", ())):
+		for spec in self._sampling_fields():
 			lch = self._lch.get(spec.id)
 			if lch is not None and lch.control.IsEnabled():
 				lch.control.SetFocus()
@@ -244,7 +250,7 @@ class ModelConfigureDialog(wx.Dialog):
 		automatically when the control is enabled/disabled.
 		"""
 		explicit = get_model_sampling(self._provider_id, self._model_id)
-		for spec in (*MODEL_CONFIG_FIELDS, *getattr(self, "_extra_fields", ())):
+		for spec in self._sampling_fields():
 			lch = self._lch.get(spec.id)
 			use_default_cb = self._use_default_cbs.get(spec.id)
 			if lch is None or use_default_cb is None:
@@ -346,7 +352,7 @@ class ModelConfigureDialog(wx.Dialog):
 		when any overridden field is empty or invalid.
 		"""
 		values: dict[str, int | float] = {}
-		for spec in (*MODEL_CONFIG_FIELDS, *getattr(self, "_extra_fields", ())):
+		for spec in self._sampling_fields():
 			use_default_cb = self._use_default_cbs.get(spec.id)
 			if use_default_cb is not None and use_default_cb.Value:
 				continue

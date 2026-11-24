@@ -219,13 +219,6 @@ _CONFIGURE_FIELDS: dict[str, tuple[ConfigureFieldSpec, ...]] = {
 			default_choice="default",
 			required=False,
 		),
-		# TRANSLATORS: LiteRT-LM CPU thread count in the Configure dialog; 0 means automatic.
-		ConfigureFieldSpec(
-			"cpu_thread_count",
-			_("CPU threads (0 = auto):"),
-			kind="int",
-			required=False,
-		),
 	),
 	"llama-cpp-server": (
 		ConfigureFieldSpec("server_url", _("Server URL:")),

@@ -39,6 +39,7 @@ def test_huggingface_import_passes_only_selected_container():
 def test_huggingface_import_passes_optional_token_to_supervisor():
 	supervisor = Mock()
 	manager = manager_module.LiteRTModelManager(supervisor=supervisor)
+	assert manager.resolve_model_identity("model.litertlm") == "model.litertlm"
 	request = requests.parse_model_import_source("owner/model#file=model.litertlm", "custom", "litert-lm")
 	manager.import_model(request, Mock(), huggingface_token="hf-test-token")
 	assert supervisor.import_huggingface_model.call_args.kwargs["huggingface_token"] == "hf-test-token"
@@ -60,8 +61,6 @@ def test_unknown_registered_artifact_name_is_removed_by_exact_id(tmp_path):
 def test_ambiguous_catalog_artifact_filename_is_not_mapped_to_catalog():
 	models = load_addon_module("providers.litert_models", namespace="litert_import_policy")
 	assert models.lookup_catalog_friendly_name("model.litertlm") is None
-	assert models.lookup_catalog_artifact_alias("model.litertlm") is None
-	assert models.resolve_identity("model.litertlm") == "model.litertlm"
 
 
 def test_registered_custom_artifact_alias_can_become_active():

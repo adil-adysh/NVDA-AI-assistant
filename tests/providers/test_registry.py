@@ -594,7 +594,7 @@ class ConfigureFieldSpecTests(unittest.TestCase):
 		fields = {spec.id: spec for spec in get_configure_fields("litert-lm")}
 		self.assertEqual(
 			set(fields),
-			{"server_url", "backend", "cache", "cpu_thread_count"},
+			{"server_url", "backend", "cache"},
 		)
 		self.assertEqual(fields["backend"].kind, "choice")
 		self.assertEqual(fields["backend"].choices, ("cpu", "gpu", "npu"))
@@ -602,10 +602,8 @@ class ConfigureFieldSpecTests(unittest.TestCase):
 		self.assertEqual(fields["cache"].kind, "choice")
 		self.assertEqual(fields["cache"].choices, ("disk", "memory", "no"))
 		self.assertEqual(fields["cache"].default_choice, "default")
-		self.assertEqual(fields["cpu_thread_count"].kind, "int")
 		self.assertFalse(fields["backend"].required)
 		self.assertFalse(fields["cache"].required)
-		self.assertFalse(fields["cpu_thread_count"].required)
 
 	def test_llama_configure_fields_are_server_settings_only(self) -> None:
 		fields = {spec.id: spec for spec in get_configure_fields("llama-cpp-server")}

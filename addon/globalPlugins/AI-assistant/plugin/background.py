@@ -133,30 +133,18 @@ def _ensure_model_imported(
 	``litert-lm import`` to register it.  When the model has platform
 	variants (CPU, GPU, etc.) the best downloaded variant is imported
 	(GPU preferred on GPU-capable machines, CPU otherwise).
-
-	The stored model name is normalised through
-	:func:`~providers.litert_models.resolve_identity` so that old
-	configurations storing bare filenames are transparently migrated
-	to canonical HuggingFace model IDs.
 	"""
-	from ..providers.litert_models import resolve_identity as _resolve
-	from ..providers.litert_models import lookup_model as _lookup
-	from ..providers.litert_models import build_import_candidates
-	from ..providers.runtime.model_download import ModelDownloadService
+	from ..providers.litert_models import build_import_candidates, lookup_catalog_friendly_name
 
-	raw_model_name = get_model_name()
-	if not raw_model_name:
+	model_id = get_model_name()
+	if not model_id:
 		raise LiteRTServerError(
 			"No model configured for LiteRT-LM. Please select a model in the AI Assistant settings."
 		)
 
-	# Normalise to canonical model_id (handles legacy filename storage).
-	model_id = _resolve(raw_model_name)
-
 	server_models = supervisor.list_server_models()
 	log.debug(
-		"_ensure_model_imported: raw=%s canonical=%s server_models=%s",
-		raw_model_name,
+		"_ensure_model_imported: model=%s server_models=%s",
 		model_id,
 		server_models,
 	)
@@ -187,12 +175,15 @@ def _ensure_model_imported(
 		)
 
 	# Model not registered — find a downloaded file to import.
-	definition = _lookup(model_id)
+	from ..providers.runtime.model_download import ModelDownloadService
+
+	catalog_entry = lookup_catalog_friendly_name(model_id)
 	svc = ModelDownloadService()
 
-	# Build a priority-ordered list of filenames to try: recommended
-	# variant first, then other variants, then the primary file.
-	candidate_filenames = build_import_candidates(definition)
+	candidate_filenames = []
+	if catalog_entry is not None:
+		definition, variant = catalog_entry
+		candidate_filenames = [variant.filename] if variant is not None else build_import_candidates(definition)
 
 	for filename in candidate_filenames:
 		if svc.is_downloaded(filename):

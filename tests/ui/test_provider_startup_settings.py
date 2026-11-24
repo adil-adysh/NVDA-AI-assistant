@@ -22,7 +22,7 @@ def provider_ui(monkeypatch):
 	module = load_addon_module("ui.provider_configure", namespace="provider_startup_ui_testpkg")
 	monkeypatch.setattr(module, "get_configure_fields", lambda *_: ())
 	monkeypatch.setattr(module, "is_installable", lambda *_: False)
-	monkeypatch.setattr(module, "build_provider_config", lambda provider: SimpleNamespace(provider=provider))
+	monkeypatch.setattr(module, "build_provider_config", lambda provider: SimpleNamespace(provider=provider, base_url="http://localhost"))
 	dialogs = []
 	def create(provider):
 		dialog = module.ProviderConfigureDialog(None, provider, provider)

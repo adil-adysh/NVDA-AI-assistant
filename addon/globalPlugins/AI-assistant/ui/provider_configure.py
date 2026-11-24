@@ -26,6 +26,7 @@ from gui.guiHelper import (
 )
 from logHandler import log
 
+from ..providers.endpoints import resolve_litert_endpoint
 from ..config.settings import (
 	LOCAL_STARTUP_MODES, build_provider_config, get_local_startup_mode,
 	set_local_startup_mode, set_openai_compat_config,
@@ -275,7 +276,6 @@ class ProviderConfigureDialog(wx.Dialog):
 			"chat_path": str(getattr(self._config, "chat_path", "") or ""),
 			"backend": str(getattr(self._config, "litert_backend", "") or ""),
 			"cache": str(getattr(self._config, "litert_cache", "") or ""),
-			"cpu_thread_count": int(getattr(self._config, "litert_cpu_threads", 0) or 0),
 		}
 		for spec in self._fields:
 			lch = self._lch.get(spec.id)
@@ -298,12 +298,36 @@ class ProviderConfigureDialog(wx.Dialog):
 
 
 	def _refresh_runtime_status(self) -> None:
-		if is_runtime_installed(self._provider_id):
-			# TRANSLATORS: Runtime installation status shown in the LiteRT-LM Configure dialog.
-			self._runtime_status.SetLabel(_("Installed"))
-		else:
-			# TRANSLATORS: Runtime installation status shown in the LiteRT-LM Configure dialog.
+		if not is_runtime_installed(self._provider_id):
 			self._runtime_status.SetLabel(_("Not Installed"))
+			return
+
+		self._runtime_status.SetLabel(_("Installed"))
+		if self._provider_id == "litert-lm":
+			background_tasks.submit(
+				lambda _cancel: self._litert_runtime_label(),
+				on_success=self._set_runtime_label,
+				on_error=lambda error: log.debug("Could not read LiteRT-LM runtime status: %s", error),
+				is_alive=lambda: not self._destroyed,
+			)
+
+	@staticmethod
+	def _litert_runtime_label() -> str:
+		from ..providers.runtime.server import get_litert_supervisor
+
+		supervisor = get_litert_supervisor()
+		status = supervisor.status(refresh=True)
+		if status.is_adopted:
+			return _("External server reachable. Engine settings unverified.")
+		if status.is_ready:
+			if supervisor.matches_current_configuration(status=status):
+				return _("Managed server listening. Model engine settings apply on inference.")
+			return _("Managed server listening with earlier engine settings.")
+		return _("Installed")
+
+	def _set_runtime_label(self, label: str) -> None:
+		self._runtime_status.SetLabel(label)
+		self.Layout()
 
 	# ------------------------------------------------------------------
 	# Field access
@@ -319,7 +343,6 @@ class ProviderConfigureDialog(wx.Dialog):
 			"chat_path": "chat_path",
 			"backend": "litert_backend",
 			"cache": "litert_cache",
-			"cpu_thread_count": "litert_cpu_threads",
 		}
 		for spec in self._fields:
 			lch = self._lch.get(spec.id)
@@ -338,6 +361,8 @@ class ProviderConfigureDialog(wx.Dialog):
 				values[attr] = int(lch.control.GetValue())
 			else:
 				values[attr] = lch.control.GetValue().strip()
+		if self._provider_id == "litert-lm":
+			values["base_url"] = resolve_litert_endpoint(values["base_url"])[2]
 		return type(self._config)(**values)
 
 	def _on_toggle_secret(self, field_id: str, event: wx.CommandEvent) -> None:
@@ -382,7 +407,7 @@ class ProviderConfigureDialog(wx.Dialog):
 	def _run_test(self, config: Any) -> tuple[bool, str]:
 		"""Run the blocking connection test; never touch wx from this method."""
 		count = ProviderConnectionService().check(config)
-		message = _("{name} connection successful. Found {count} model(s).").format(
+		message = _("{name} HTTP endpoint responded with {count} model(s).").format(
 			name=self._provider_name,
 			count=count,
 		)

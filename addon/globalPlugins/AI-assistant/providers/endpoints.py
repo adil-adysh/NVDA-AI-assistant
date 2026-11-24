@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from ipaddress import ip_address
 from urllib.parse import urlsplit, urlunsplit
+
+from ..core.translation import _
 
 
 class EndpointConfigurationError(ValueError):
@@ -36,6 +39,32 @@ def resolve_openai_endpoints(
 		chat_url=_resolve_endpoint(service_url, chat_path),
 		models_url=_resolve_endpoint(service_url, models_path),
 	)
+
+
+DEFAULT_LITERT_PORT = 9379
+
+
+def resolve_litert_endpoint(value: str) -> tuple[str, int, str]:
+	"""Resolve a loopback HTTP endpoint for both the client and managed listener."""
+	error = _("LiteRT-LM requires a local HTTP URL, such as http://127.0.0.1:9379.")
+	try:
+		parsed = urlsplit(value.strip())
+		host = parsed.hostname
+		port = parsed.port if parsed.port is not None else DEFAULT_LITERT_PORT
+		if (
+			parsed.scheme != "http" or not host or not port
+			or parsed.username is not None or parsed.query or parsed.fragment
+			or parsed.path.rstrip("/") not in {"", "/v1"}
+		):
+			raise ValueError
+		if host == "localhost":
+			host = "127.0.0.1"
+		address = ip_address(host)
+		if address.version != 4 or not address.is_loopback:
+			raise ValueError
+	except ValueError as exc:
+		raise EndpointConfigurationError(error) from exc
+	return host, port, f"http://{host}:{port}"
 
 
 def _normalize_base_url(value: str) -> str:

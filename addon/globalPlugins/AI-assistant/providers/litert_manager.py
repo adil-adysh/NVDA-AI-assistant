@@ -28,10 +28,8 @@ from .model_import import ModelImportRequest, ModelImportError, ModelSourceKind,
 from .litert_models import (
 	download_url,
 	effective_capabilities_for,
-	lookup_catalog_artifact_alias,
 	lookup_catalog_friendly_name,
 	recommended_models,
-	resolve_identity,
 )
 from .model_manager import (
 	DownloadProgressCallback,
@@ -324,11 +322,6 @@ class LiteRTModelManager(ModelManagerProvider):
 		server_ids = supervisor.list_server_models()
 		parsed = lookup_catalog_friendly_name(model_id)
 		if parsed is None:
-			# Preserve catalog cleanup for old filename references only when they
-			# are not themselves a registered imported model ID.
-			if model_id.lower() not in {item.lower() for item in server_ids}:
-				parsed = lookup_catalog_artifact_alias(model_id)
-		if parsed is None:
 			# Unknown IDs came from the server registry. Remove only that exact
 			# imported ID; aliases like "model.litertlm" are not identities.
 			if model_id.lower() not in {item.lower() for item in server_ids}:
@@ -383,8 +376,7 @@ class LiteRTModelManager(ModelManagerProvider):
 		"""Import if needed, then persist the friendly_name.
 
 		If the model is already registered under friendly_name on the
-		server, just persist it.  If it's registered under a legacy
-		ID, rename.  If only a cache file exists, import it.
+		server, persist it. If only a cache file exists, import it.
 		"""
 		supervisor = self._get_supervisor()
 		server_ids = supervisor.list_server_models()
@@ -394,8 +386,6 @@ class LiteRTModelManager(ModelManagerProvider):
 			# happens to look like a catalog artifact filename.
 			set_litert_model_name(model_id)
 			return
-		if parsed is None:
-			parsed = lookup_catalog_artifact_alias(model_id)
 		if parsed is None:
 			set_litert_model_name(model_id)
 			return
@@ -409,16 +399,6 @@ class LiteRTModelManager(ModelManagerProvider):
 		if fn.lower() in server_ids_lower:
 			set_litert_model_name(fn)
 			return
-
-		# Try renaming any legacy server ID to friendly_name.
-		for server_id in supervisor.list_server_models():
-			if resolve_identity(server_id) == fn:
-				try:
-					supervisor.rename_model(server_id, fn)
-					set_litert_model_name(fn)
-				except LiteRTServerError as exc:
-					log.warning("Could not rename %s → %s: %s", server_id, fn, exc)
-				return
 
 		# Import from cache.
 		svc = self._download_service or ModelDownloadService()
@@ -453,5 +433,5 @@ class LiteRTModelManager(ModelManagerProvider):
 		return available
 
 	def resolve_model_identity(self, model_id: str) -> str:
-		"""Resolve *model_id* to a friendly_name."""
-		return resolve_identity(model_id)
+		"""Use the selected registration ID as-is."""
+		return model_id

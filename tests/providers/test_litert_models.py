@@ -52,7 +52,7 @@ class BuildImportCandidatesTests(unittest.TestCase):
 				self.assertTrue(model.license_)
 				self.assertTrue(model.vision)
 			self.assertEqual(
-				litert_models.lookup_by_friendly_name(model.friendly_name),
+				litert_models.lookup_catalog_friendly_name(model.friendly_name),
 				(model, None),
 			)
 

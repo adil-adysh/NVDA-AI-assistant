@@ -229,9 +229,9 @@ class LiteRTWorkerExecutor:
 
 		startup_identity = json.dumps({
 			"config": config,
-			"host": self.host,
+			"host": self.host.casefold(),
 			"port": self.port,
-			"python": str(py_path).lower(),
+			"python": os.path.normcase(str(py_path.resolve())),
 			"version": version,
 		}, sort_keys=True)
 		cmd_args = ["-m", "litert_lm_cli.main", "serve", "--host", self.host, "--port", str(self.port)]

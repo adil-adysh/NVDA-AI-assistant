@@ -1,8 +1,10 @@
-"""Real runtime registry imports; tiny fixtures do not test model inference."""
+"""Smoke tests for registry imports, managed restarts, and real LiteRT generation."""
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 
 import pytest
 
@@ -96,3 +98,69 @@ def test_packaged_worker_restarts_real_litert_server_for_context_change(tmp_path
 		assert stopped.get("success") and not stopped.get("status", {}).get("is_running"), stopped
 	finally:
 		owner.stop()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_real_litert_generation_honors_output_limit(tmp_path, runtime_python, monkeypatch, stream):
+	import socket
+
+	from tests.support import ADDON_ROOT
+
+	model_path = os.getenv("NVDA_AI_LITERT_TEST_MODEL")
+	native_path = ADDON_ROOT / "lib" / "llm_client.pyd"
+	if not model_path or not native_path.is_file():
+		pytest.skip("Set NVDA_AI_LITERT_TEST_MODEL to a local CPU-capable model and build llm_client")
+	model_path = Path(model_path).resolve(strict=True)
+	registry = tmp_path / "registry"
+	registered_file = registry / "models" / "generation-test" / "model.litertlm"
+	registered_file.parent.mkdir(parents=True)
+	# Model artifacts can be several GB. Keep the test registry isolated without copying the model.
+	try:
+		os.link(model_path, registered_file)
+	except OSError:
+		shutil.copyfile(model_path, registered_file)
+
+	with socket.socket() as reservation:
+		reservation.bind(("127.0.0.1", 0))
+		port = reservation.getsockname()[1]
+	worker = executor.LiteRTWorkerExecutor(port=port)
+	try:
+		status = worker.ensure_ready(
+			config={"default": {"backend": "cpu", "cache": "no", "max_num_tokens": 1024}},
+			python_exe=runtime_python, litert_dir=registry, timeout_seconds=15,
+		)
+		assert status["is_ready"], status
+		code = """
+import importlib, importlib.util, sys
+from tests.support import load_addon_module
+library, port, stream = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("llm_client", library)
+native = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(native)
+sys.modules["llm_client"] = native
+adapter = load_addon_module("providers.adapters.openai_compat", namespace="litert_generation_smoke")
+config = importlib.import_module("litert_generation_smoke.providers.config")
+pins = importlib.import_module("litert_generation_smoke.config.model_config")
+provider = adapter.OpenAICompatProvider(config.OpenAICompatConfig(
+    provider="litert-lm", base_url=f"http://localhost:{port}/v1", model_name="generation-test",
+    timeout_seconds=90, enable_progress=False, num_ctx=1024, max_retries=0, retry_backoff_seconds=0,
+    generate_temperature=0.0, generate_top_k=0, generate_top_p=1.0, generate_max_tokens=1,
+))
+def summarize():
+    return provider.summarize(
+        "Write the numbers one to twenty in words, separated by spaces.",
+        stream_handler=(lambda *args: None) if stream == "True" else None,
+    ).text
+short = summarize()
+pins.set_model_sampling("litert-lm", "generation-test", pins.ModelSamplingConfig(max_tokens=12))
+long = summarize()
+assert short.strip() and len(long) > len(short), (short, long)
+"""
+		monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
+		result = subprocess.run(
+			[sys.executable, "-B", "-c", code, str(native_path), str(port), str(stream)],
+			capture_output=True, text=True, timeout=180,
+		)
+		assert result.returncode == 0, result.stdout + result.stderr
+	finally:
+		worker.stop()

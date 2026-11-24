@@ -10,7 +10,13 @@ from typing import Any, cast
 import addonHandler
 from logHandler import log
 
-from ..config.state import ProviderState, subscribe_provider_state_change, unsubscribe_provider_state_change
+from ..config.state import (
+	ProviderState,
+	subscribe_litert_server_config_change,
+	subscribe_provider_state_change,
+	unsubscribe_litert_server_config_change,
+	unsubscribe_provider_state_change,
+)
 from ..config.settings import (
 	get_enabled_providers,
 	get_active_provider_config,
@@ -20,6 +26,7 @@ from ..config.settings import (
 	get_mcp_servers,
 )
 from ..context.extractors.selection import safe_extract_selection
+from ..core.cancellation import RequestCancelled
 from ..core.runtime_selection import set_runtime_selection_gate
 from ..context.graph_store import save_accessibility_graph
 from ..service import get_provider_display_name, provider_control_service
@@ -76,6 +83,9 @@ class AIAssistantApplication:
 		log.debug("Browser Assistant plugin initializing")
 		self._host = host
 		self._terminating = threading.Event()
+		self._litert_config_lock = threading.Lock()
+		self._litert_config_pending = False
+		self._litert_config_running = False
 		configure_host_lifecycle()
 		from ..providers.runtime.server import get_litert_supervisor
 		from ..providers.runtime.llama_server import get_llama_supervisor
@@ -131,6 +141,7 @@ class AIAssistantApplication:
 			restore_default_gestures=host._restore_default_gesture_bindings,
 		)
 		subscribe_provider_state_change(self._on_provider_state_change)
+		subscribe_litert_server_config_change(self._on_litert_config_changed)
 		# Preload model catalog for all enabled providers in the background
 		# so that the first "m" gesture or model manager dialog open is instant.
 		try:
@@ -210,6 +221,7 @@ class AIAssistantApplication:
 
 	def terminate(self) -> None:
 		self._terminating.set()
+		unsubscribe_litert_server_config_change(self._on_litert_config_changed)
 		self.layer_mode.close()
 		fence_host_startup()
 		self._local_lifecycle.close()
@@ -252,6 +264,44 @@ class AIAssistantApplication:
 			register_language_resolver(None)
 		except Exception:
 			log.exception("Error unregistering language resolver during terminate")
+
+	def _on_litert_config_changed(self) -> None:
+		if self._terminating.is_set() or get_provider() != "litert-lm":
+			return
+		with self._litert_config_lock:
+			self._litert_config_pending = True
+			if self._litert_config_running:
+				return
+			self._litert_config_running = True
+		threading.Thread(
+			target=self._apply_litert_config_changes,
+			name="LiteRTSettingsApply",
+			daemon=True,
+		).start()
+
+	def _apply_litert_config_changes(self) -> None:
+		from ..providers.runtime.server import get_litert_supervisor
+
+		def apply_if_running() -> None:
+			supervisor = get_litert_supervisor()
+			status = supervisor.status(refresh=True)
+			if status.is_running and not status.is_adopted and not supervisor.matches_current_configuration(status=status):
+				supervisor.ensure_ready(timeout=60.0)
+
+		while True:
+			with self._litert_config_lock:
+				if self._terminating.is_set() or not self._litert_config_pending:
+					self._litert_config_running = False
+					return
+				self._litert_config_pending = False
+			try:
+				self._local_lifecycle.gate.run("litert-lm", apply_if_running)
+			except RequestCancelled:
+				continue
+			except Exception as error:
+				error_reporter.report(
+					error, ErrorContext(operation="apply LiteRT-LM settings", provider="litert-lm", origin="settings"),
+				)
 
 	def _on_provider_state_change(self, provider_state: ProviderState) -> None:
 		"""Handle provider state changes off the main thread.

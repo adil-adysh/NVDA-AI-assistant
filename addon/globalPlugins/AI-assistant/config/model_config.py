@@ -26,6 +26,7 @@ from __future__ import annotations
 import builtins
 import json
 import os
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -159,6 +160,9 @@ def get_model_config_fields() -> tuple[ModelFieldSpec, ...]:
 	return MODEL_CONFIG_FIELDS
 
 
+_MODEL_CONFIG_LOCK = threading.RLock()
+
+
 class ModelConfigStore:
 	"""Persist per-model sampling configuration.
 
@@ -168,17 +172,17 @@ class ModelConfigStore:
 
 	def __init__(self) -> None:
 		self._path = _store_path()
-		self._lock = threading.RLock()
+		self._lock = _MODEL_CONFIG_LOCK
 
 	# ------------------------------------------------------------------
 	# Public API
 	# ------------------------------------------------------------------
 
 	def get(self, provider: str, model_id: str) -> dict[str, object]:
-		"""Return the pinned sampling values for *model_id* (explicit only)."""
+		"""Return explicit model values from one consistent snapshot."""
 		with self._lock:
-			data = self._read()
-			return dict(data.get(provider, {}).get(model_id, {}))
+			models = self._read().get(provider, {})
+			return dict(models.get(model_id, {}))
 
 	def all(self, provider: str) -> dict[str, dict[str, object]]:
 		"""Return every pinned model's sampling values for *provider*.
@@ -199,6 +203,22 @@ class ModelConfigStore:
 		with self._lock:
 			data = self._read()
 			data.setdefault(provider, {})[model_id] = dict(values)
+			self._write(data)
+
+	def update(self, provider: str, model_id: str, values: dict[str, object], *, remove: tuple[str, ...] = ()) -> None:
+		"""Apply a partial update in the same transaction as the read."""
+		with self._lock:
+			data = self._read()
+			models = data.setdefault(provider, {})
+			current = models.get(model_id, {})
+			updated = {key: value for key, value in current.items() if key not in remove}
+			updated.update(values)
+			if updated == current:
+				return
+			if updated:
+				models[model_id] = updated
+			else:
+				models.pop(model_id, None)
 			self._write(data)
 
 	def clear(self, provider: str, model_id: str) -> None:
@@ -226,10 +246,17 @@ class ModelConfigStore:
 
 	def _write(self, data: dict[str, dict[str, dict[str, object]]]) -> None:
 		self._path.parent.mkdir(parents=True, exist_ok=True)
-		self._path.write_text(
-			json.dumps(data, indent=2, sort_keys=True),
-			encoding="utf-8",
+		payload = json.dumps(data, indent=2, sort_keys=True)
+		stream = tempfile.NamedTemporaryFile(
+			mode="w", encoding="utf-8", dir=self._path.parent, delete=False,
 		)
+		temporary = Path(stream.name)
+		try:
+			with stream:
+				stream.write(payload)
+			temporary.replace(self._path)
+		finally:
+			temporary.unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------
@@ -245,10 +272,7 @@ def get_model_thinking(provider_id: str, model_id: str) -> bool:
 
 def set_model_thinking(provider_id: str, model_id: str, enabled: bool) -> None:
 	"""Persist thinking for one model; provider-wide thinking is unsupported."""
-	store = ModelConfigStore()
-	values = store.get(provider_id, model_id)
-	values["thinking"] = bool(enabled)
-	store.set(provider_id, model_id, values)
+	ModelConfigStore().update(provider_id, model_id, {"thinking": bool(enabled)})
 
 
 def get_model_sampling(provider_id: str, model_id: str) -> ModelSamplingConfig:
@@ -265,11 +289,10 @@ def get_all_model_sampling(provider_id: str) -> dict[str, ModelSamplingConfig]:
 	pinned models, since litert-lm resolves per-model config at request
 	time for whichever model a chat request targets.
 	"""
+	records = ModelConfigStore().all(provider_id)
 	return {
-		model_id: ModelSamplingConfig(
-			**{field: raw.get(field) for field in SAMPLING_FIELD_IDS}
-		)
-		for model_id, raw in ModelConfigStore().all(provider_id).items()
+		model_id: ModelSamplingConfig(**{field: raw.get(field) for field in SAMPLING_FIELD_IDS})
+		for model_id, raw in records.items()
 	}
 
 
@@ -284,31 +307,26 @@ def set_model_sampling(
 		for field in SAMPLING_FIELD_IDS
 		if (value := getattr(config, field)) is not None
 	}
-	store = ModelConfigStore()
-	# Model-level flags (such as thinking) share this record.  Merge the
-	# sampling values so changing sampling does not reset those flags.
-	stored = store.get(provider_id, model_id)
-	for field in SAMPLING_FIELD_IDS:
-		stored.pop(field, None)
-	stored.update(values)
-	store.set(provider_id, model_id, stored)
+	removed = SAMPLING_FIELD_IDS
+	if provider_id == "litert-lm":
+		removed = tuple(field for field in removed if field not in {"repeat_penalty", "seed"})
+	ModelConfigStore().update(provider_id, model_id, values, remove=removed)
 	if str(provider_id or "").strip().lower() == "litert-lm":
-		# The next readiness check applies a changed per-model max_num_tokens.
 		from .state import _notify_litert_server_config_changed
 
 		_notify_litert_server_config_changed()
 
 
 def clear_model_sampling(provider_id: str, model_id: str) -> None:
-	"""Remove every pinned sampling value for *model_id*."""
-	store = ModelConfigStore()
-	stored = store.get(provider_id, model_id)
-	for field in SAMPLING_FIELD_IDS:
-		stored.pop(field, None)
-	if stored:
-		store.set(provider_id, model_id, stored)
-	else:
-		store.clear(provider_id, model_id)
+	"""Clear exposed sampling overrides while preserving thinking and hidden values."""
+	removed = SAMPLING_FIELD_IDS
+	if provider_id == "litert-lm":
+		removed = tuple(field for field in removed if field not in {"repeat_penalty", "seed"})
+	ModelConfigStore().update(provider_id, model_id, {}, remove=removed)
+	if provider_id == "litert-lm":
+		from .state import _notify_litert_server_config_changed
+
+		_notify_litert_server_config_changed()
 
 
 # ---------------------------------------------------------------------------

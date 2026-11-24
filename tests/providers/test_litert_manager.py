@@ -46,24 +46,6 @@ class _FakeYamlStore:
 	def set_many(self, values):
 		pass
 
-defaults_module = types.ModuleType(f"{PACKAGE_NAME}.config.defaults")
-defaults_module.DEFAULT_LITERT_MODEL = "litert-community/gemma-4-E2B-it-litert-lm"
-defaults_module.DEFAULT_LITERT_URL = "http://127.0.0.1:9379"
-defaults_module.DEFAULT_OLLAMA_MODEL = "ministral-3:3b"
-defaults_module.DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
-defaults_module.DEFAULT_GEMINI_MODEL = "gemini-flash-latest"
-defaults_module.DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com"
-defaults_module.DEFAULT_GEMINI_CHAT_PATH = "/v1beta/openai/chat/completions"
-defaults_module.DEFAULT_GEMINI_MODELS_PATH = "/v1beta/openai/models"
-defaults_module.DEFAULT_OPENAI_BASE_URL = "https://api.openai.com"
-defaults_module.DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
-defaults_module.DEFAULT_OPENAI_CHAT_PATH = "/v1/chat/completions"
-defaults_module.DEFAULT_OPENAI_MODELS_PATH = "/v1/models"
-defaults_module.DEFAULT_LLAMA_CPP_MODEL = ""
-defaults_module.DEFAULT_LLAMA_CPP_URL = "http://127.0.0.1:8080"
-defaults_module.DEFAULT_LLAMA_CPP_EXECUTABLE = "llama-server"
-sys.modules[defaults_module.__name__] = defaults_module
-
 yaml_store_module = types.ModuleType(f"{PACKAGE_NAME}.config.yaml_store")
 yaml_store_module.YamlConfigStore = _FakeYamlStore
 sys.modules[yaml_store_module.__name__] = yaml_store_module
@@ -146,8 +128,6 @@ litert_manager_module = _load_file(
 
 # Extract symbols under test
 LiteRTModelManager = litert_manager_module.LiteRTModelManager
-resolve_identity = litert_models_module.resolve_identity
-lookup_model = litert_models_module.lookup_model
 ModelDownloadService = mock.MagicMock(name="ModelDownloadService")
 # LiteRTServerError from the real module (for isinstance checks in tests)
 LiteRTServerError = litert_manager_module.LiteRTServerError
@@ -238,22 +218,16 @@ class DeleteModelCoordinationTests(unittest.TestCase):
 		)
 		self.assertFalse(cache_path.exists(), "Cache file should be deleted")
 
-	def test_delete_with_variant_filename(self) -> None:
-		"""Variant filename (e.g. gemma-4-E2B-it-gpu.litertlm) should
-		resolve to canonical ID for catalog and to variant name for cache."""
+	def test_delete_rejects_an_artifact_filename_as_a_model_id(self) -> None:
 		cache_path = self._make_cache_file("gemma-4-E2B-it-gpu.litertlm")
 		cache_path.touch()
-		self._make_catalog_dir("litert-community/gemma-4-E2B-it-litert-lm")
+		self._make_catalog_dir("gemma-4-e2b")
 
-		self.manager.delete_model("gemma-4-E2B-it-gpu.litertlm")
+		with self.assertRaises(LLMProviderError):
+			self.manager.delete_model("gemma-4-E2B-it-gpu.litertlm")
 
-		# Catalog uses canonical ID
-		self.mock_supervisor.delete_model.assert_called_once_with(
-			"litert-community/gemma-4-E2B-it-litert-lm"
-		)
-		# Cache uses variant filename
-		self.mock_download_svc.model_path.assert_any_call("gemma-4-E2B-it-gpu.litertlm")
-		self.assertFalse(cache_path.exists())
+		self.mock_supervisor.delete_model.assert_not_called()
+		self.assertTrue(cache_path.exists())
 
 	# ── Catalog deletion failure must preserve cache ─────────────
 

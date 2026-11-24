@@ -37,7 +37,7 @@ DEFAULT_GENERATE_TOP_P = 0.85
 DEFAULT_GENERATE_MAX_TOKENS = 1024
 DEFAULT_GENERATE_PRESENCE_PENALTY = 0
 
-DEFAULT_LITERT_MODEL = "litert-community/gemma-4-E2B-it-litert-lm"
+DEFAULT_LITERT_MODEL = "gemma-4-e2b"
 DEFAULT_LITERT_URL = "http://127.0.0.1:9379"
 
 # LiteRT-LM server engine defaults.  An empty backend/cache means "use the

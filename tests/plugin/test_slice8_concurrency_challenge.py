@@ -682,3 +682,49 @@ def test_model_selector_stale_delivery_is_silent(monkeypatch, result, invalidate
 	else:
 		assert (dict(bindings), announcements, layer.session.generation) == before
 		assert reports == []
+
+
+
+@pytest.mark.parametrize(
+	"running,adopted,matches,expected_applies",
+	[(True, False, False, True), (False, False, False, False),
+	 (False, True, False, False), (True, False, True, False)],
+)
+def test_litert_settings_save_reconciles_only_changed_owned_runtime(
+	monkeypatch, running, adopted, matches, expected_applies,
+):
+	monkeypatch.setattr(app_mod, "get_provider", lambda: "litert-lm")
+	state = load_module(f"{CHALLENGE_NAMESPACE}.config.settings_state_test", ADDON_ROOT / "config" / "state.py")
+	monkeypatch.setattr(app_mod, "subscribe_litert_server_config_change", state.subscribe_litert_server_config_change)
+	monkeypatch.setattr(app_mod, "unsubscribe_litert_server_config_change", state.unsubscribe_litert_server_config_change)
+	monkeypatch.setattr(app_mod.AIAssistantApplication, "_auto_start_active_local_provider", lambda self: None)
+	supervisor = MagicMock()
+	supervisor.status.return_value = types.SimpleNamespace(is_running=running, is_adopted=adopted)
+	supervisor.matches_current_configuration.return_value = matches
+	server = sys.modules[f"{CHALLENGE_NAMESPACE}.providers.runtime.server"]
+	monkeypatch.setattr(server, "get_litert_supervisor", lambda: supervisor)
+	app = app_mod.AIAssistantApplication(host=MagicMock())
+	finished = threading.Event()
+	apply = app._apply_litert_config_changes
+	main_thread = threading.current_thread()
+	threads = []
+
+	def track_application():
+		threads.append(threading.current_thread())
+		try:
+			apply()
+		finally:
+			finished.set()
+
+	monkeypatch.setattr(app, "_apply_litert_config_changes", track_application)
+	try:
+		state._notify_litert_server_config_changed()
+		assert finished.wait(3.0)
+		assert threads[0] is not main_thread
+		supervisor.status.assert_called_once_with(refresh=True)
+		if expected_applies:
+			supervisor.ensure_ready.assert_called_once_with(timeout=60.0)
+		else:
+			supervisor.ensure_ready.assert_not_called()
+	finally:
+		app.terminate()

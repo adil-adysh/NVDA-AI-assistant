@@ -727,7 +727,9 @@ def set_litert_model_name(modelName: str) -> None:
 
 
 def set_litert_server_url(serverUrl: str) -> None:
-	_set_value("litertServerUrl", str(serverUrl).strip().rstrip("/"), notify=True)
+	from ..providers.endpoints import resolve_litert_endpoint
+
+	_set_value("litertServerUrl", resolve_litert_endpoint(str(serverUrl))[2], notify=True)
 	_notify_litert_server_config_changed()
 
 
@@ -818,6 +820,9 @@ def set_openai_compat_config(config: "OpenAICompatConfig", activate: bool = True
 		values[spec.chat_path_key] = config.chat_path
 
 	if spec.litert_engine_settings:
+		from ..providers.endpoints import resolve_litert_endpoint
+
+		values[spec.base_url_key] = resolve_litert_endpoint(config.base_url)[2]
 		values["litertBackend"] = config.litert_backend
 		values["litertCache"] = config.litert_cache
 		values["litertCpuThreads"] = config.litert_cpu_threads

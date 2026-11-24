@@ -10,7 +10,11 @@ import importlib
 import shutil
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
+
+import pytest
 
 from tests.support import ADDON_ROOT, load_module as _load_module, register_package as _register_package
 
@@ -364,3 +368,30 @@ class LiteRTServerConfigChangeEventTests(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+def test_failed_model_config_replace_keeps_previous_preferences(monkeypatch, tmp_path):
+	path = tmp_path / "model_configs.json"
+	monkeypatch.setattr(model_config_module, "_store_path", lambda: path)
+	store = model_config_module.ModelConfigStore()
+	store.set("litert-lm", "model", {"thinking": True})
+	with mock.patch.object(Path, "replace", side_effect=OSError("cannot replace")):
+		with pytest.raises(OSError, match="cannot replace"):
+			store.update("litert-lm", "model", {"thinking": False})
+	assert store.get("litert-lm", "model") == {"thinking": True}
+	assert list(tmp_path.iterdir()) == [path]
+
+
+
+def test_concurrent_litert_edits_preserve_thinking_and_sampling(monkeypatch, tmp_path):
+	monkeypatch.setattr(model_config_module, "_store_path", lambda: tmp_path / "model_configs.json")
+	with ThreadPoolExecutor(max_workers=2) as pool:
+		thinking = pool.submit(model_config_module.set_model_thinking, "litert-lm", "model", True)
+		sampling = pool.submit(
+			model_config_module.set_model_sampling, "litert-lm", "model", ModelSamplingConfig(num_ctx=4096),
+		)
+		thinking.result()
+		sampling.result()
+	assert model_config_module.ModelConfigStore().get("litert-lm", "model") == {
+		"thinking": True, "num_ctx": 4096,
+	}

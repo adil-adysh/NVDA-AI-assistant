@@ -26,7 +26,6 @@ import sys
 import threading
 import time
 import types
-import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -36,6 +35,7 @@ from ...core.runtime_selection import runtime_launch
 from .download import DownloadCancelledError, RuntimeDownloadService
 from .paths import get_runtime_path
 from ..interfaces import LLMProviderError
+from ..endpoints import EndpointConfigurationError, resolve_litert_endpoint
 from ...core.litert_contract import DEFAULT_LITERT_VERSION, validate_litert_artifact
 from ...core.cancellation import RequestCancelled, cancellation_event_scope
 from ...core.translation import _
@@ -231,7 +231,7 @@ def build_server_config(
 	against litert-lm's schema bounds (temperature >= 0, top_p in
 	[0, 1], top_k >= 1) so an out-of-range pin can never crash
 	``serve`` at startup; ``max_tokens`` and ``repeat_penalty`` have no
-	litert-lm config key and stay request-body-only.
+	litert-lm config key. Send the output limit as max_completion_tokens.
 
 	Args:
 	    default_num_ctx: The global context window size.
@@ -409,7 +409,7 @@ class LiteRTServerSupervisor:
 				snapshot = client.get_runtime_status_snapshot("litert")
 				if snapshot:
 					return _status_dict_to_namespace(snapshot)
-				host, port = self._effective_host_port()
+				host, port = self._effective_host_port(strict=False)
 				return _idle_runtime_status(host, port)
 
 			try:
@@ -420,7 +420,7 @@ class LiteRTServerSupervisor:
 				if resp.get("status"):
 					return _status_dict_to_namespace(resp["status"])
 				if resp.get("success") is False or resp.get("type") == "error":
-					host, port = self._effective_host_port()
+					host, port = self._effective_host_port(strict=False)
 					url_host = f"[{host}]" if ":" in host and not host.startswith("[") else host
 					err_code = resp.get("error_code")
 					err_msg = resp.get("error_message") or err_code
@@ -441,7 +441,7 @@ class LiteRTServerSupervisor:
 				raise
 			except Exception as exc:
 				log.debug("Worker litert_get_status query failed: %s", exc)
-		host, port = self._effective_host_port()
+		host, port = self._effective_host_port(strict=False)
 		return _idle_runtime_status(host, port)
 
 
@@ -502,16 +502,22 @@ class LiteRTServerSupervisor:
 		"""True when a healthy server was adopted without a process handle."""
 		return bool(self.status().is_adopted)
 
-	def matches_current_configuration(self) -> bool:
+	def matches_current_configuration(self, *, status: Any | None = None) -> bool:
 		"""Whether the owned live process matches all current startup inputs."""
-		config = self._server_config_snapshot()
-		host, port = self._effective_host_port()
-		identity = self._configuration_identity(config, host, port)
 		try:
-			return self._get_native().matches_startup_configuration(identity)
+			config = self._server_config_snapshot()
+			host, port = self._effective_host_port()
+			identity = self._configuration_identity(config, host, port)
+			native = self._get_native()
+			if native is not None:
+				return native.matches_startup_configuration(identity)
+			status = self.status() if status is None else status
+			if not status.is_ready or status.is_adopted or not status.startup_identity:
+				return False
+			return json.loads(status.startup_identity) == json.loads(identity)
 		except RequestCancelled:
 			raise
-		except Exception:
+		except (AttributeError, ValueError, LiteRTServerError):
 			return False
 
 	def install(self, on_progress=None, on_bytes_progress=None, cancel_event=None) -> Path:
@@ -1071,25 +1077,21 @@ class LiteRTServerSupervisor:
 	# internal helpers
 	# ------------------------------------------------------------------
 
-	def _effective_host_port(self) -> tuple[str, int]:
-		"""Resolve the server bind address from the configured ``litertServerUrl``.
-
-		The client adapter connects to the injected server URL, so the
-		``serve`` process must bind the same host/port or the client and server
-		drift apart. On any failure the constructor-provided host/port are kept.
-		"""
+	def _effective_host_port(self, *, strict: bool = True) -> tuple[str, int]:
+		if self._endpoint_provider is None:
+			return self._host, self._port
 		try:
-			url = self._endpoint_provider() if self._endpoint_provider is not None else ""
-			parsed = urllib.parse.urlparse(str(url or "").strip())
-			if parsed.hostname and parsed.port:
-				return parsed.hostname, parsed.port
+			host, port, _ = resolve_litert_endpoint(self._endpoint_provider())
+			return host, port
 		except RequestCancelled:
 			raise
+		except EndpointConfigurationError as exc:
+			if strict:
+				raise LiteRTServerError(str(exc)) from exc
 		except Exception:
-			log.debug(
-				"Could not resolve LiteRT server URL from settings; using default host/port",
-				exc_info=True,
-			)
+			if strict:
+				raise
+			log.debug("Could not read LiteRT-LM endpoint settings", exc_info=True)
 		return self._host, self._port
 
 	def _worker_runtime_paths(self) -> dict[str, str]:
