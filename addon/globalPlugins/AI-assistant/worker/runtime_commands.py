@@ -73,6 +73,14 @@ def execute_runtime_command(server, frame, write, *, cancellation_requested: Cal
 				}
 			)
 
+	elif cmd_type == "litert_inspect_model":
+		executor = server.get_litert_executor()
+		metadata = executor.inspect_model(
+			frame["model_path"], python_exe=frame.get("python_exe"),
+			version=frame.get("version", DEFAULT_LITERT_VERSION),
+		)
+		write({"type": "litert_inspect_response", "command": cmd_type, "success": True, "metadata": metadata})
+
 	elif cmd_type == "litert_finalize_upgrade":
 		try:
 			diagnostics = []

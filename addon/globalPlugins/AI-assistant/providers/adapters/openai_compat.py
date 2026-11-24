@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import base64
 import json
+from html import unescape
 import logging
+import re
 import time
 from typing import Any
 
@@ -25,6 +27,7 @@ from ...core.canonical import Message, Tool
 from ...core.messages import LLMResponse, SummaryResponse
 from ...core.tooling import ToolCall
 from ...core.translation import _
+from ...context.budget import ContextOverflowError
 from ...config.model_config import ModelSamplingConfig, resolve_model_sampling
 from ...tools import build_function_tool_definition, normalize_tool_calls
 from ..config import OpenAICompatConfig
@@ -295,7 +298,7 @@ class OpenAICompatProvider(LLMProvider):
 			text, _, _ = self._stream_chat(model, messages, stream_handler)
 			return SummaryResponse(text=text, model=model, provider=self.provider_name())
 
-		response = self._client.chat_completion(
+		response = self._chat_completion(
 			model=model,
 			messages=messages,
 			temperature=sampling.temperature,
@@ -338,7 +341,7 @@ class OpenAICompatProvider(LLMProvider):
 		]
 		response_format = self._structured_response_format(schema)
 		try:
-			response = self._client.chat_completion(
+			response = self._chat_completion(
 				model=model,
 				messages=messages,
 				temperature=sampling.temperature,
@@ -365,6 +368,23 @@ class OpenAICompatProvider(LLMProvider):
 			provider=self.provider_name(),
 			metadata={"structured_output": True},
 		)
+
+	def _raise_context_overflow(self, error: Exception, model: str, *, chat: bool = False) -> None:
+		if self._is_litert_backend():
+			match = re.search(
+				r"Input token ids are too long\. Exceeding the maximum number of tokens allowed:\s*(\d+)\s*>=\s*(\d+)",
+				unescape(str(error)),
+			)
+			if match:
+				tokens, limit = map(int, match.groups())
+				raise ContextOverflowError(model, tokens, limit, detail=str(error), chat=chat) from error
+
+	def _chat_completion(self, *, model: str, chat: bool = False, **kwargs: Any) -> Any:
+		try:
+			return self._client.chat_completion(model=model, **kwargs)
+		except Exception as error:
+			self._raise_context_overflow(error, model, chat=chat)
+			raise
 
 	def _structured_response_format(self, schema: dict[str, Any]) -> dict[str, Any]:
 		"""Build the schema envelope accepted by the active local server.
@@ -656,10 +676,16 @@ class OpenAICompatProvider(LLMProvider):
 				capabilities.update(variant_caps)
 				capabilities.add("tools")
 
+		context_window = None
+		if self._is_litert_backend():
+			from ..runtime.server import get_litert_supervisor
+
+			context_window = get_litert_supervisor().model_context_limit(model_id)
 		return ProviderModelInfo(
 			id=model_id,
 			provider=self.provider_name(),
 			display_name=_strip_models_prefix(model_id),
+			context_window=context_window,
 			capabilities=tuple(sorted(capabilities)),
 			sampling_defaults=SamplingDefaults(temperature=1.0, top_p=1.0),
 		)
@@ -821,7 +847,7 @@ class OpenAICompatProvider(LLMProvider):
 			return SummaryResponse(text=text, model=model, provider=self.provider_name())
 
 		sampling = self._resolve_sampling(model)
-		response = self._client.chat_completion(
+		response = self._chat_completion(
 			model=model,
 			messages=messages,
 			temperature=sampling.temperature,
@@ -862,6 +888,7 @@ class OpenAICompatProvider(LLMProvider):
 					payload_messages,
 					stream_handler,
 					tools=tool_defs,
+					chat=True,
 				)
 				return LLMResponse(
 					text=text,
@@ -871,8 +898,9 @@ class OpenAICompatProvider(LLMProvider):
 					tool_calls=tool_calls,
 				)
 
-			response = self._client.chat_completion(
+			response = self._chat_completion(
 				model=model,
+				chat=True,
 				messages=payload_messages,
 				tools=tool_defs,
 				temperature=sampling.temperature,
@@ -883,6 +911,8 @@ class OpenAICompatProvider(LLMProvider):
 				repeat_penalty=None if self._is_litert_backend() else sampling.repeat_penalty,
 				extra_body=self._request_extra_body(model, max_tokens=sampling.max_tokens),
 			)
+		except ContextOverflowError:
+			raise
 		except Exception as exc:
 			raise LLMProviderError(str(exc)) from exc
 
@@ -983,6 +1013,7 @@ class OpenAICompatProvider(LLMProvider):
 		messages: list[dict[str, Any]],
 		stream_handler: PartialCallback,
 		tools: list[dict[str, Any]] | None = None,
+		chat: bool = False,
 	) -> tuple[str, list[ToolCall] | None, list[dict[str, Any]]]:
 		"""Run a streaming chat completion and collect deltas."""
 		accumulated = ""
@@ -1013,6 +1044,8 @@ class OpenAICompatProvider(LLMProvider):
 				# mid-stream).  Surface it immediately instead of
 				# silently returning an empty response.
 				sse_error = chunk.get("error")
+				if isinstance(sse_error, dict):
+					sse_error = sse_error.get("message")
 				if isinstance(sse_error, str) and sse_error.strip():
 					raise LLMProviderError(sse_error.strip())
 
@@ -1055,6 +1088,7 @@ class OpenAICompatProvider(LLMProvider):
 				self._config.base_url,
 				exc,
 			)
+			self._raise_context_overflow(exc, model, chat=chat)
 			raise LLMProviderError(str(exc)) from exc
 
 		if len(accumulated) > reported_chars:

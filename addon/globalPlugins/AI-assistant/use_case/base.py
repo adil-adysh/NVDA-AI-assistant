@@ -227,6 +227,7 @@ class UseCase(ABC):
 			context_window_tokens=max(1, context_window),
 			reserved_output_tokens=max(0, reserved_output),
 			safety_margin_tokens=max(0, self.spec.budget_safety_margin_tokens),
+			model_name=model_id if isinstance(model_id, str) else None,
 		)
 
 	@staticmethod

@@ -30,6 +30,7 @@ class ContextWindowBudget:
 	reserved_output_tokens: int
 	safety_margin_tokens: int = 256
 	reserved_input_tokens: int = 0
+	model_name: str | None = None
 
 	def __post_init__(self) -> None:
 		if self.context_window_tokens <= 0:
@@ -56,6 +57,19 @@ class ContextBudgetError(RuntimeError):
 	"""Raised when a rendered prompt cannot fit the model context window."""
 
 
+class ContextOverflowError(ContextBudgetError):
+	"""Input exceeded a known budget or the engine's reported limit."""
+
+	def __init__(self, model: str, input_tokens: int, limit: int, *,
+		estimated: bool = False, detail: str = "", chat: bool = False) -> None:
+		self.model = model
+		self.input_tokens = input_tokens
+		self.limit = limit
+		self.estimated = estimated
+		self.chat = chat
+		super().__init__(detail or f"Input for {model} exceeds its token budget: {input_tokens} > {limit}")
+
+
 def resolve_context_window_tokens(
 	*,
 	provider_id: str,
@@ -76,7 +90,7 @@ def resolve_context_window_tokens(
 	model_context = _positive_int(model_context_tokens)
 	if model_context is not None:
 		if is_local:
-			configured = _positive_int(model_configured_tokens)
+			configured = _positive_int(model_configured_tokens) or _positive_int(global_configured_tokens)
 			return min(model_context, configured) if configured is not None else model_context
 		return model_context
 	if is_local:
@@ -95,6 +109,8 @@ def _positive_int(value: int | None) -> int | None:
 def validate_prompt_budget(prompt: str, budget: ContextWindowBudget, counter: TokenCounter) -> int:
 	prompt_tokens = counter.count(prompt)
 	if prompt_tokens > budget.input_token_limit:
+		if budget.model_name:
+			raise ContextOverflowError(budget.model_name, prompt_tokens, budget.input_token_limit, estimated=True)
 		raise ContextBudgetError(
 			"Prompt exceeds the available input budget: "
 			f"{prompt_tokens} > {budget.input_token_limit} tokens"

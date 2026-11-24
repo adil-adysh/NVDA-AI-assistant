@@ -121,6 +121,7 @@ class LiteRTWorkerExecutor:
 		self.host = host
 		self.port = port
 		self._config_lock = threading.Lock()
+		self._artifact_metadata: dict[tuple[str, str], tuple[tuple[int, int, int, int], dict[str, Any]]] = {}
 		self._supervisor = supervisor
 		self._supervisor_lock = threading.Lock()
 		self._closed = False
@@ -348,6 +349,63 @@ class LiteRTWorkerExecutor:
 			creationflags=subprocess_flags(),
 			check=False,
 		)
+
+	def inspect_model(
+		self, model_path: str, *, python_exe: str | None = None,
+		version: str = DEFAULT_LITERT_VERSION,
+	) -> dict[str, Any]:
+		"""Read packed metadata without loading an inference engine."""
+		path = Path(model_path).resolve(strict=True)
+		validate_litert_artifact(path, local=True)
+		executable = Path(python_exe) if python_exe else default_python_exe(version)
+		key = (str(executable.resolve()), str(path))
+
+		def fingerprint():
+			stat = path.stat()
+			return stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_ino
+
+		before = fingerprint()
+		cached = self._artifact_metadata.get(key)
+		check_job_cancelled()
+		if cached and cached[0] == before:
+			return cached[1]
+		probe = """
+import json, sys
+import litert_lm
+
+info = litert_lm.ModelInfo(sys.argv[1])
+if not info.is_llm_model or info.llm is None:
+    raise ValueError("Not an LLM artifact")
+print(json.dumps({
+    "schema_version": 1,
+    "max_context_tokens": info.max_context_tokens,
+    "dynamic_context": info.llm.is_dynamic_context,
+    "modalities": [name for name in ("text", "vision", "audio", "video")
+                   if getattr(info.input_modalities, name)],
+}))
+"""
+		command = [str(executable), "-B", "-c", probe, str(path)]
+		token = current_job_token()
+		if token is not None:
+			from .process import run_cancellable
+
+			result = run_cancellable(command, env=os.environ.copy(), timeout=15.0,
+				creationflags=subprocess_flags(), token=token)
+		else:
+			result = subprocess.run(command, capture_output=True, text=True, timeout=15.0,
+				creationflags=subprocess_flags(), check=False)
+		if result.returncode:
+			raise RuntimeError(result.stderr.strip() or "LiteRT-LM artifact inspection failed")
+		metadata = json.loads(result.stdout)
+		if not isinstance(metadata, dict) or metadata.get("schema_version") != 1 or type(metadata.get("dynamic_context")) is not bool:
+			raise ValueError("Invalid LiteRT-LM artifact metadata")
+		limit = metadata.get("max_context_tokens")
+		metadata["max_context_tokens"] = limit if type(limit) is int and limit > 0 else None
+		if fingerprint() != before:
+			raise RuntimeError("LiteRT-LM artifact changed during inspection")
+		check_job_cancelled()
+		self._artifact_metadata[key] = (before, metadata)
+		return metadata
 
 	def import_model(
 		self,

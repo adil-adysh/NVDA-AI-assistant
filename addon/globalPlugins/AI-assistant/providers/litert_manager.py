@@ -224,8 +224,10 @@ class LiteRTModelManager(ModelManagerProvider):
 
 		# Auto-register under the friendly_name.
 		supervisor = self._get_supervisor()
+		model_path = svc.model_path(dl_filename)
+		supervisor.inspect_model_context(fn, model_path=model_path)
 		try:
-			supervisor.import_model(svc.model_path(dl_filename), fn)
+			supervisor.import_model(model_path, fn)
 			log.info("Registered %s as %s", dl_filename, fn)
 		except LiteRTServerError as exc:
 			log.warning("Could not register %s: %s", dl_filename, exc)
@@ -300,6 +302,7 @@ class LiteRTModelManager(ModelManagerProvider):
 			raise LLMProviderError("Unsupported LiteRT import source")
 
 		supervisor = self._get_supervisor()
+		supervisor.inspect_model_context(parsed.model_id, model_path=model_path)
 		try:
 			supervisor.import_model(
 				model_path,

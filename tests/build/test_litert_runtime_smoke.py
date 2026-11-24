@@ -76,6 +76,13 @@ def test_packaged_worker_restarts_real_litert_server_for_context_change(tmp_path
 	try:
 		assert owner.start(), owner.stderr_buffer.get_text()
 		client = owner.get_worker_client()
+		if model_path := os.getenv("NVDA_AI_LITERT_TEST_MODEL"):
+			inspected = client.send_command({
+				"type": "litert_inspect_model", "python_exe": str(runtime_python), "model_path": model_path,
+			}, timeout=20)
+			assert inspected.get("success"), inspected
+			assert inspected["metadata"]["max_context_tokens"] == 2048
+			assert inspected["metadata"]["dynamic_context"] is False
 		command = {"type": "litert_ensure_ready", "python_exe": str(runtime_python),
 			"litert_dir": str(tmp_path / "registry"), "host": "127.0.0.1", "port": port,
 			"version": executor.DEFAULT_LITERT_VERSION, "timeout_seconds": 15,
@@ -107,7 +114,7 @@ def test_real_litert_generation_honors_output_limit(tmp_path, runtime_python, mo
 	from tests.support import ADDON_ROOT
 
 	model_path = os.getenv("NVDA_AI_LITERT_TEST_MODEL")
-	native_path = ADDON_ROOT / "lib" / "llm_client.pyd"
+	native_path = Path(os.getenv("NVDA_AI_LLM_CLIENT_PATH") or ADDON_ROOT / "lib" / "llm_client.pyd")
 	if not model_path or not native_path.is_file():
 		pytest.skip("Set NVDA_AI_LITERT_TEST_MODEL to a local CPU-capable model and build llm_client")
 	model_path = Path(model_path).resolve(strict=True)
@@ -125,8 +132,27 @@ def test_real_litert_generation_honors_output_limit(tmp_path, runtime_python, mo
 		port = reservation.getsockname()[1]
 	worker = executor.LiteRTWorkerExecutor(port=port)
 	try:
+		metadata = worker.inspect_model(str(registered_file), python_exe=str(runtime_python))
+		assert metadata["max_context_tokens"] == 2048 and not metadata["dynamic_context"]
+		runtime = load_addon_module("providers.runtime.server", namespace="litert_runtime_smoke")
+		supervisor = runtime.LiteRTServerSupervisor(
+			config_provider=lambda: {"default": {"backend": "cpu", "cache": "no", "max_num_tokens": 32768}},
+		)
+		monkeypatch.setattr(supervisor, "_litert_dir", lambda: registry)
+		monkeypatch.setattr(supervisor, "_server_python", lambda: runtime_python)
+
+		class InspectClient:
+			is_connected = True
+
+			def send_command(self, frame, **kwargs):
+				return {"success": True, "metadata": worker.inspect_model(frame["model_path"], python_exe=str(runtime_python))}
+
+		supervisor._worker_client = InspectClient()
+		assert supervisor.inspect_model_context("generation-test") == 2048
+		effective = supervisor._server_config_snapshot()
+		assert effective["models"]["generation-test"]["max_num_tokens"] == 2048
 		status = worker.ensure_ready(
-			config={"default": {"backend": "cpu", "cache": "no", "max_num_tokens": 1024}},
+			config=effective,
 			python_exe=runtime_python, litert_dir=registry, timeout_seconds=15,
 		)
 		assert status["is_ready"], status
@@ -155,6 +181,16 @@ short = summarize()
 pins.set_model_sampling("litert-lm", "generation-test", pins.ModelSamplingConfig(max_tokens=12))
 long = summarize()
 assert short.strip() and len(long) > len(short), (short, long)
+budget = importlib.import_module("litert_generation_smoke.context.budget")
+try:
+    provider.summarize(
+        " a" * 3000,
+        stream_handler=(lambda *args: None) if stream == "True" else None,
+    )
+except budget.ContextOverflowError as error:
+    assert error.model == "generation-test" and error.input_tokens > error.limit == 2048, vars(error)
+else:
+    raise AssertionError("Expected the fixed-context engine to reject the synthetic input")
 """
 		monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
 		result = subprocess.run(
@@ -164,3 +200,39 @@ assert short.strip() and len(long) > len(short), (short, long)
 		assert result.returncode == 0, result.stdout + result.stderr
 	finally:
 		worker.stop()
+
+
+
+def test_metadata_cache_invalidates_when_artifact_changes(tmp_path, monkeypatch):
+	artifact = tmp_path / "model.litertlm"
+	artifact.write_bytes(b"first")
+	worker = executor.LiteRTWorkerExecutor()
+	calls = []
+
+	def inspect(*args, **kwargs):
+		calls.append(args)
+		data = {"schema_version": 1, "max_context_tokens": len(calls) * 1024, "dynamic_context": False}
+		return subprocess.CompletedProcess(args[0], 0, json.dumps(data), "")
+
+	monkeypatch.setattr(executor.subprocess, "run", inspect)
+	assert worker.inspect_model(str(artifact))["max_context_tokens"] == 1024
+	assert worker.inspect_model(str(artifact))["max_context_tokens"] == 1024
+	artifact.write_bytes(b"replacement")
+	assert worker.inspect_model(str(artifact))["max_context_tokens"] == 2048
+	assert len(calls) == 2
+
+
+def test_inspection_does_not_publish_if_file_changes_during_probe(tmp_path, monkeypatch):
+	artifact = tmp_path / "model.litertlm"
+	artifact.write_bytes(b"first")
+	worker = executor.LiteRTWorkerExecutor()
+
+	def inspect(*args, **kwargs):
+		artifact.write_bytes(b"replacement")
+		data = {"schema_version": 1, "max_context_tokens": 2048, "dynamic_context": False}
+		return subprocess.CompletedProcess(args[0], 0, json.dumps(data), "")
+
+	monkeypatch.setattr(executor.subprocess, "run", inspect)
+	with pytest.raises(RuntimeError, match="changed during inspection"):
+		worker.inspect_model(str(artifact))
+	assert not worker._artifact_metadata

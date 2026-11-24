@@ -46,6 +46,7 @@ from ..config.model_config import (
 	set_model_sampling,
 )
 from ..config.settings import build_provider_config
+from .task_runner import background_tasks
 
 
 def _translate(message: str) -> str:
@@ -96,12 +97,21 @@ class ModelConfigureDialog(wx.Dialog):
 		self._field_labels = field_labels or {}
 		self._extra_fields = extra_fields
 		self._base = _base_sampling(provider_id)
+		self._model_context_limit: int | None = None
 		#: Per-field LabeledControlHelper keyed by spec.id.
 		self._lch: dict[str, LabeledControlHelper] = {}
 		self._use_default_cbs: dict[str, wx.CheckBox] = {}
 
 		self._build_ui()
 		self._populate_fields()
+		if provider_id == "litert-lm":
+			from ..providers.runtime.server import get_litert_supervisor
+
+			background_tasks.submit(
+				lambda _cancel: get_litert_supervisor().inspect_model_context(model_id),
+				on_success=self._show_context_limit,
+				is_alive=lambda: bool(self) and not self.IsBeingDeleted(),
+			)
 
 		# Keyboard routing: Enter triggers OK (save), Escape triggers Cancel.
 		self.SetAffirmativeId(wx.ID_OK)
@@ -139,9 +149,10 @@ class ModelConfigureDialog(wx.Dialog):
 		)
 		s_helper.addItem(override_hint)
 		if self._provider_id == "litert-lm":
-			s_helper.addItem(wx.StaticText(
+			self._context_details = wx.StaticText(
 				self, label=_("Saving a new context window restarts the running managed LiteRT-LM server."),
-			))
+			)
+			s_helper.addItem(self._context_details)
 
 		for spec in self._sampling_fields():
 			# Use NVDA's LabeledControlHelper so the label and text
@@ -344,6 +355,17 @@ class ModelConfigureDialog(wx.Dialog):
 			return None
 		return value
 
+	def _show_context_limit(self, limit: int | None) -> None:
+		self._model_context_limit = limit
+		if limit is None:
+			return
+		configured = get_model_sampling(self._provider_id, self._model_id).num_ctx or self._base.num_ctx
+		message = _("This model supports up to {limit} tokens.").format(limit=limit)
+		if configured is not None and configured > limit:
+			message += " " + _("The saved context window is capped at {limit} tokens.").format(limit=limit)
+		self._context_details.SetLabel(message)
+		self.Layout()
+
 	def _draft_config(self) -> ModelSamplingConfig | None:
 		"""Validate every overridden field and build the config to save.
 
@@ -373,6 +395,15 @@ class ModelConfigureDialog(wx.Dialog):
 					wx.ICON_ERROR,
 				)
 				return None
+			limit = getattr(self, "_model_context_limit", None)
+			if spec.id == "num_ctx" and limit is not None and value > limit:
+				saved = get_model_sampling(self._provider_id, self._model_id).num_ctx
+				if value != saved:
+					wx.MessageBox(
+						_("This model supports up to {limit} tokens. Enter {limit} or fewer.").format(limit=limit),
+						_("Context window too large"), wx.OK | wx.ICON_ERROR, parent=self,
+					)
+					return None
 			values[spec.id] = value
 		return ModelSamplingConfig(**values)
 

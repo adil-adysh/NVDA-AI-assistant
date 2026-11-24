@@ -359,6 +359,8 @@ class LiteRTServerSupervisor:
 		self._worker_client = worker_client
 		self._native_supervisor = native_supervisor
 		self._native: Any | None = None
+		self._metadata_lock = threading.Lock()
+		self._artifact_metadata: dict[str, tuple[Path, tuple[int, int, int, int], int | None]] = {}
 		self._test_shim: Any | None = None
 		self._download_service = RuntimeDownloadService(
 			url_builder=self._build_download_url,
@@ -871,6 +873,79 @@ class LiteRTServerSupervisor:
 		dir_name = model_id.replace("/", "--")
 		return self._litert_dir() / "models" / dir_name
 
+	@staticmethod
+	def _artifact_stamp(path: Path) -> tuple[int, int, int, int]:
+		info = path.stat()
+		return info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_ino
+
+	def model_context_limit(self, model_id: str) -> int | None:
+		"""Return the cached fixed context limit for the current artifact."""
+		with self._metadata_lock:
+			entry = self._artifact_metadata.get(model_id)
+		if entry is None:
+			return None
+		path, stamp, limit = entry
+		try:
+			if self._artifact_stamp(path) == stamp:
+				return limit
+		except OSError:
+			pass
+		return None
+
+	def inspect_model_context(self, model_id: str, *, model_path: Path | None = None) -> int | None:
+		"""Refresh downloaded or registered artifact metadata through the private worker."""
+		directory = self.catalog_model_dir(model_id)
+		if directory is None:
+			return None
+		path = model_path if model_path is not None else directory / "model.litertlm"
+		try:
+			with self._metadata_lock:
+				entry = self._artifact_metadata.get(model_id)
+			if model_path is None and not path.is_file() and entry is not None:
+				path = entry[0]
+			stamp = self._artifact_stamp(path)
+			if entry is not None and entry[:2] == (path, stamp):
+				return entry[2]
+			if not self.is_installed:
+				return None
+			client = self._get_worker_client(start=True)
+			if client is None:
+				return None
+			response = client.send_command({
+				"type": "litert_inspect_model", **self._worker_runtime_paths(),
+				"model_path": str(path),
+			}, timeout=20.0)
+			metadata = response.get("metadata")
+			if not response.get("success") or not isinstance(metadata, dict):
+				log.debug("LiteRT-LM artifact inspection did not return metadata for %s", model_id)
+				return None
+			if self._artifact_stamp(path) != stamp:
+				return None
+			capacity = metadata.get("max_context_tokens")
+			limit = capacity if metadata.get("dynamic_context") is False and type(capacity) is int and capacity > 0 else None
+			with self._metadata_lock:
+				self._artifact_metadata[model_id] = path, stamp, limit
+			return limit
+		except FileNotFoundError:
+			return None
+		except RequestCancelled:
+			raise
+		except Exception:
+			log.debug("Could not inspect LiteRT-LM artifact for %s", model_id, exc_info=True)
+			return None
+
+	def _apply_model_context_limits(self, config: dict[str, Any]) -> None:
+		with self._metadata_lock:
+			model_ids = tuple(self._artifact_metadata)
+		default_limit = config.get("default", {}).get("max_num_tokens")
+		for model_id in model_ids:
+			limit = self.model_context_limit(model_id)
+			if limit is None:
+				continue
+			override = config.get("models", {}).get(model_id, {}).get("max_num_tokens", default_limit)
+			if override is None or override > limit:
+				config.setdefault("models", {}).setdefault(model_id, {})["max_num_tokens"] = limit
+
 	def is_healthy(self, timeout: float = 5.0) -> bool:
 		"""Check if the server is responding to health checks.
 
@@ -974,6 +1049,7 @@ class LiteRTServerSupervisor:
 			err_msg = resp.get("error_message") or f"Model import failed for {model_id}"
 			raise LiteRTServerError(err_msg)
 
+		self.inspect_model_context(model_id)
 		if on_progress:
 			on_progress(_("Model {model} registered.").format(model=model_id))
 
@@ -1021,6 +1097,7 @@ class LiteRTServerSupervisor:
 			err_msg = resp.get("error_message") or f"Hugging Face import failed for {repository}"
 			raise LiteRTServerError(err_msg)
 
+		self.inspect_model_context(model_id)
 		if on_progress:
 			on_progress(_("Model {model} registered.").format(model=model_id))
 
@@ -1128,7 +1205,9 @@ class LiteRTServerSupervisor:
 		)
 		# Detach nested model/default mappings from mutable settings objects.
 		# The same immutable value must drive both the fingerprint and file.
-		return json.loads(json.dumps(raw))
+		snapshot = json.loads(json.dumps(raw))
+		self._apply_model_context_limits(snapshot)
+		return snapshot
 
 	def _configuration_identity(
 		self,

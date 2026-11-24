@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import cast
 
-from ..context.budget import ContextBudgetError
+from ..context.budget import ContextBudgetError, ContextOverflowError
 from ..providers.error_mapping import (
 	ErrorSuggestion,
 	suggest_for_status,
@@ -101,6 +101,25 @@ def present_error(
 			title=translate("Feature not supported"),
 			# TRANSLATORS: Message shown when the active provider lacks a capability required by the requested operation.
 			message=message_text or translate("The active provider does not support this feature."),
+		)
+	if isinstance(error, ContextOverflowError):
+		if error.estimated:
+			detail = translate(
+				"The input is estimated at {tokens} tokens. After reserving room for the answer, "
+				"{model} has an input budget of {limit} tokens."
+			)
+		else:
+			detail = translate(
+				"{model} received {tokens} input tokens and reported a limit of {limit} tokens."
+			)
+		guidance = (
+			translate("Start a new chat, send a shorter message, or choose a model with a larger context window.")
+			if error.chat else
+			translate("Select a shorter passage and try again, or choose a model with a larger context window.")
+		)
+		return ErrorPresentation(
+			title=translate("Input too long for {model}").format(model=error.model),
+			message=detail.format(model=error.model, tokens=error.input_tokens, limit=error.limit) + " " + guidance,
 		)
 	if isinstance(error, ContextBudgetError):
 		return ErrorPresentation(

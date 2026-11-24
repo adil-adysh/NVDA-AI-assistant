@@ -80,6 +80,9 @@ def _ensure_litert_server_ready_core(
 			"LiteRT-LM runtime is not installed. Please download it from the AI Assistant settings panel."
 		)
 
+	inspect = getattr(supervisor, "inspect_model_context", None)
+	model_id = get_model_name()
+	previous_limit = inspect(model_id) if inspect and model_id else None
 	if hasattr(supervisor, "ensure_ready"):
 		supervisor.ensure_ready(timeout=60.0, on_progress=on_progress)
 	else:
@@ -91,6 +94,8 @@ def _ensure_litert_server_ready_core(
 
 	# Ensure the configured model is registered with the server.
 	_ensure_model_imported(supervisor, on_progress=on_progress)
+	if inspect and model_id and previous_limit is None and inspect(model_id) is not None:
+		supervisor.ensure_ready(timeout=60.0, on_progress=on_progress)
 
 
 def ensure_provider_server_ready(on_progress: Callable[[str], None] | None = None) -> None:

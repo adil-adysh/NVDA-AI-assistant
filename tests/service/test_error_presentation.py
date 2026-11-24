@@ -186,3 +186,22 @@ class ErrorPresentationTests(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+
+def test_fixed_context_overflow_shows_model_limit_and_next_action():
+	error = error_presentation_module.ContextOverflowError("lfm3-vl-2b", 5176, 2048)
+	presentation = error_presentation_module.present_error(error)
+	assert presentation.title == "Input too long for lfm3-vl-2b"
+	assert "5176" in presentation.message and "2048" in presentation.message
+	assert "Select a shorter passage" in presentation.message
+
+
+def test_chat_preflight_labels_estimated_tokens_and_explains_budget():
+	error = error_presentation_module.ContextOverflowError(
+		"lfm3-vl-2b", 2500, 768, estimated=True, chat=True,
+	)
+	presentation = error_presentation_module.present_error(error)
+	assert "estimated" in presentation.message
+	assert "input budget of 768 tokens" in presentation.message
+	assert "Start a new chat" in presentation.message

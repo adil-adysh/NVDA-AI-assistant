@@ -17,6 +17,7 @@ from ...core.message_transforms import build_user_message
 from ...context.budget import (
 	ApproximateTokenCounter,
 	ContextBudgetError,
+	ContextOverflowError,
 	ContextWindowBudget,
 	resolve_context_window_tokens,
 )
@@ -290,6 +291,7 @@ class ChatCoordinator(BaseCoordinator):  # pylint: disable=abstract-method
 			reserved_output_tokens=reserved_output,
 			safety_margin_tokens=256,
 			reserved_input_tokens=max(0, reserved_input_tokens),
+			model_name=model_id if isinstance(model_id, str) else None,
 		)
 
 	@staticmethod
@@ -391,6 +393,8 @@ class ChatCoordinator(BaseCoordinator):  # pylint: disable=abstract-method
 		budget = self._build_context_budget()
 		tokens = self._estimate_messages_tokens(transaction.request_messages())
 		if tokens > budget.input_token_limit:
+			if budget.model_name:
+				raise ContextOverflowError(budget.model_name, tokens, budget.input_token_limit, estimated=True, chat=True)
 			raise ContextBudgetError(
 				"Chat transcript exceeds the available input budget: "
 				f"{tokens} > {budget.input_token_limit} tokens"

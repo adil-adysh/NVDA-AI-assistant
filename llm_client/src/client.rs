@@ -132,11 +132,12 @@ impl HttpClient {
             .map_err(|e| PyErr::new::<pyo3::exceptions::PyValueError, _>(e.to_string()))?;
 
         // For streaming, we check status before passing the reader.
-        let response = self
-            .build_post(&self.chat_url)?
-            .set("Content-Type", "application/json")
-            .send_string(&request_body)
-            .map_err(|e| http_error("chat_completion_stream", e))?;
+        let response = http_response(
+            "chat_completion_stream",
+            self.build_post(&self.chat_url)?
+                .set("Content-Type", "application/json")
+                .send_string(&request_body),
+        )?;
 
         let status = response.status();
         if status >= 400 {
@@ -189,6 +190,7 @@ impl HttpClient {
                 std::thread::sleep(self.retry_backoff);
             }
             match self.try_get(url) {
+                Ok((status, _)) if status >= 400 && attempt < self.max_retries => continue,
                 Ok(result) => return Ok(result),
                 Err(e) => {
                     last_err = Some(e);
@@ -201,10 +203,7 @@ impl HttpClient {
     }
 
     fn try_get(&self, url: &str) -> PyResult<(u16, String)> {
-        let response = self
-            .build_get(url)?
-            .call()
-            .map_err(|e| http_error("GET", e))?;
+        let response = http_response("GET", self.build_get(url)?.call())?;
         let status = response.status();
         let body = response
             .into_string()
@@ -219,6 +218,7 @@ impl HttpClient {
                 std::thread::sleep(self.retry_backoff);
             }
             match self.try_post_json(url, json_body) {
+                Ok((status, _)) if status >= 400 && attempt < self.max_retries => continue,
                 Ok(result) => return Ok(result),
                 Err(e) => {
                     last_err = Some(e);
@@ -231,11 +231,12 @@ impl HttpClient {
     }
 
     fn try_post_json(&self, url: &str, json_body: &str) -> PyResult<(u16, String)> {
-        let response = self
-            .build_post(url)?
-            .set("Content-Type", "application/json")
-            .send_string(json_body)
-            .map_err(|e| http_error("POST", e))?;
+        let response = http_response(
+            "POST",
+            self.build_post(url)?
+                .set("Content-Type", "application/json")
+                .send_string(json_body),
+        )?;
         let status = response.status();
         let body = response
             .into_string()
@@ -284,11 +285,24 @@ impl HttpClient {
             }
         }
 
-        let preview: String = body.chars().take(200).collect();
+        // LiteRT-LM serves HTTP errors using Python's BaseHTTPRequestHandler.
+        // Its HTML header alone can consume the generic body preview.
+        let detail = body
+            .split_once("<p>Message: ")
+            .and_then(|(_, message)| message.split_once("</p>"))
+            .map_or(body, |(message, _)| message);
+        let preview: String = detail.chars().take(256).collect();
         Err(PyErr::new::<pyo3::exceptions::PyRuntimeError, _>(format!(
             "{} HTTP {}: {}",
             method, status, preview
         )))
+    }
+}
+
+fn http_response(method: &str, result: Result<ureq::Response, ureq::Error>) -> PyResult<ureq::Response> {
+    match result {
+        Ok(response) | Err(ureq::Error::Status(_, response)) => Ok(response),
+        Err(error) => Err(http_error(method, error)),
     }
 }
 
