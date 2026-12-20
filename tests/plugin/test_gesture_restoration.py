@@ -98,3 +98,46 @@ def test_layer_exit_restores_activation_gesture(monkeypatch, decorator_map):
 	deferred.pop()()
 	assert layer.active
 	layer.finish()
+
+
+def test_loading_choices_announces_keypress_and_escape_cancel(monkeypatch):
+	namespace = "loading_choices_feedback_test"
+	register_package(namespace, ADDON_ROOT)
+	register_package(f"{namespace}.plugin", ADDON_ROOT / "plugin")
+	register_package(f"{namespace}.ui", ADDON_ROOT / "ui")
+	spoken = []
+	ui_boundary = types.ModuleType(f"{namespace}.ui.nvda_ui")
+	ui_boundary.message = spoken.append
+	ui_boundary.queue = lambda callback: callback()
+	monkeypatch.setitem(sys.modules, ui_boundary.__name__, ui_boundary)
+	layer_module = load_module(f"{namespace}.plugin.layer_mode", ADDON_ROOT / "plugin" / "layer_mode.py")
+	bindings = {}
+	restored = []
+	layer = layer_module.AssistantLayerController(
+		[("m", lambda _gesture: None)],
+		lambda key, script: bindings.update({key: script}),
+		bindings.clear,
+		lambda: restored.append(True),
+	)
+	layer.activate()
+	spoken.clear()
+	layer.begin_choices("litert-lm")
+	# Non-Escape key while loading explains status instead of failing silently.
+	handler = layer.resolve_script(types.SimpleNamespace(mainKeyName="m"))
+	handler(types.SimpleNamespace(mainKeyName="m"))
+	assert layer.active
+	assert spoken == ["Still loading models. Press Escape to cancel."]
+	# Escape during LOADING_CHOICES exits, restores bindings, and announces cancellation.
+	escape = layer.resolve_script(types.SimpleNamespace(mainKeyName="escape"))
+	escape(types.SimpleNamespace(mainKeyName="escape"))
+	assert not layer.active
+	assert restored == [True]
+	assert spoken[-1] == "Model selection cancelled."
+	# Normal Escape from COMMANDS mode stays silent.
+	spoken.clear()
+	layer.activate()
+	spoken.clear()
+	escape = layer.resolve_script(types.SimpleNamespace(mainKeyName="escape"))
+	escape(types.SimpleNamespace(mainKeyName="escape"))
+	assert not layer.active
+	assert spoken == []

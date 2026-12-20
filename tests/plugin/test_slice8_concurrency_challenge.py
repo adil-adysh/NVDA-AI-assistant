@@ -684,6 +684,130 @@ def test_model_selector_stale_delivery_is_silent(monkeypatch, result, invalidate
 		assert reports == []
 
 
+@pytest.mark.parametrize("cancel_before_delivery", [False, True])
+def test_model_selector_announces_readiness_and_fetching_phases(monkeypatch, cancel_before_delivery):
+	from tests.support import load_addon_module
+	ui_boundary = types.ModuleType("selector_progress_tests.ui.nvda_ui")
+	ui_boundary.message = lambda _message: None
+	ui_boundary.queue = lambda callback, *args: callback(*args)
+	register_package("selector_progress_tests.ui", ADDON_ROOT / "ui")
+	monkeypatch.setitem(sys.modules, ui_boundary.__name__, ui_boundary)
+	layer_module = load_addon_module("plugin.layer_mode", namespace="selector_progress_tests")
+	announcements = []
+	queued_progress = []
+	callbacks = []
+	workers = []
+	ready_calls = []
+	refreshed = []
+	monkeypatch.setattr(layer_module.nvda_ui, "message", announcements.append)
+	monkeypatch.setattr(app_mod.nvda_ui, "message", announcements.append)
+	monkeypatch.setattr(app_mod.nvda_ui, "queue", lambda callback, *args: queued_progress.append(lambda: callback(*args)))
+	monkeypatch.setattr(app_mod.nvda_ui, "call", lambda callback, **kwargs: callbacks.append(lambda: callback(**kwargs)))
+	monkeypatch.setattr(app_mod, "get_provider", lambda: "litert-lm")
+	monkeypatch.setattr(app_mod, "get_provider_display_name", lambda _provider: "LiteRT-LM")
+
+	def fake_ready(*, on_progress=None, refresh_catalog=True):
+		ready_calls.append(refresh_catalog)
+		assert on_progress is not None
+		on_progress("Starting local AI server…")
+		while queued_progress:
+			if cancel_before_delivery:
+				layer.finish()
+			queued_progress.pop(0)()
+
+	def fake_refresh(provider_id):
+		refreshed.append(provider_id)
+		while queued_progress:
+			queued_progress.pop(0)()
+
+	monkeypatch.setattr(app_mod, "ensure_provider_server_ready", fake_ready)
+	monkeypatch.setattr(app_mod, "provider_control_service", types.SimpleNamespace(
+		refresh_models=fake_refresh,
+		list_enabled_models=lambda _p: [types.SimpleNamespace(id="gemma", display_name="Gemma")],
+	))
+	monkeypatch.setattr(app_mod, "threading", types.SimpleNamespace(
+		Thread=lambda **kwargs: types.SimpleNamespace(start=lambda: workers.append(kwargs["target"]))
+	))
+	bindings = {}
+	layer = layer_module.AssistantLayerController([], lambda key, script: bindings.update({key: script}), bindings.clear, lambda: None)
+	layer.activate()
+	announcements.clear()
+	application = object.__new__(app_mod.AIAssistantApplication)
+	application.layer_mode = layer
+	application.select_model_for_current_provider()
+	workers.pop()()
+	assert ready_calls == [False]
+	assert refreshed == ["litert-lm"]
+	callbacks.pop()()
+	if cancel_before_delivery:
+		assert announcements == []
+	else:
+		assert announcements == [
+			"Starting local AI server…",
+			"Fetching models for LiteRT-LM…",
+			"1: Gemma",
+		]
+
+
+def test_model_selector_delayed_loading_announcement(monkeypatch):
+	from tests.support import load_addon_module
+	ui_boundary = types.ModuleType("selector_delay_tests.ui.nvda_ui")
+	ui_boundary.message = lambda _message: None
+	ui_boundary.queue = lambda callback, *args: callback(*args)
+	register_package("selector_delay_tests.ui", ADDON_ROOT / "ui")
+	monkeypatch.setitem(sys.modules, ui_boundary.__name__, ui_boundary)
+	layer_module = load_addon_module("plugin.layer_mode", namespace="selector_delay_tests")
+	announcements = []
+	callbacks = []
+	workers = []
+	timers = []
+
+	class FakeTimer:
+		def __init__(self, interval, function):
+			self.interval = interval
+			self.function = function
+			self.daemon = False
+			self.cancelled = False
+			timers.append(self)
+
+		def start(self):
+			pass
+
+		def cancel(self):
+			self.cancelled = True
+
+	monkeypatch.setattr(layer_module.nvda_ui, "message", announcements.append)
+	monkeypatch.setattr(app_mod.nvda_ui, "message", announcements.append)
+	monkeypatch.setattr(app_mod.nvda_ui, "queue", lambda callback, *args: callback(*args))
+	monkeypatch.setattr(app_mod.nvda_ui, "call", lambda callback, **kwargs: callbacks.append(lambda: callback(**kwargs)))
+	monkeypatch.setattr(app_mod, "Timer", FakeTimer)
+	monkeypatch.setattr(app_mod, "get_provider", lambda: "openai")
+	monkeypatch.setattr(app_mod, "get_provider_display_name", lambda _provider: "OpenAI")
+
+	def slow_lookup(_provider):
+		# Timer fires while lookup is still in flight.
+		timers[-1].function()
+		return [types.SimpleNamespace(id="gpt", display_name="GPT")]
+
+	monkeypatch.setattr(app_mod, "provider_control_service", types.SimpleNamespace(list_enabled_models=slow_lookup))
+	monkeypatch.setattr(app_mod, "threading", types.SimpleNamespace(
+		Thread=lambda **kwargs: types.SimpleNamespace(start=lambda: workers.append(kwargs["target"]))
+	))
+	bindings = {}
+	layer = layer_module.AssistantLayerController([], lambda key, script: bindings.update({key: script}), bindings.clear, lambda: None)
+	layer.activate()
+	announcements.clear()
+	application = object.__new__(app_mod.AIAssistantApplication)
+	application.layer_mode = layer
+	application.select_model_for_current_provider()
+	workers.pop()()
+	assert timers[-1].cancelled
+	# Late timer firing after fetch completes must stay silent.
+	timers[-1].function()
+	callbacks.pop()()
+	assert announcements == ["Loading models for OpenAI…", "1: GPT"]
+
+
 
 @pytest.mark.parametrize(
 	"running,adopted,matches,expected_applies",

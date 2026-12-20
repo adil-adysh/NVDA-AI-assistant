@@ -71,9 +71,11 @@ class AssistantLayerController:
 			return None
 
 		if gesture.mainKeyName == "escape":
+			if self.session.phase is Phase.LOADING_CHOICES:
+				return self._cancel_loading_choices
 			return lambda _gesture: self.finish()
 		if self.session.phase is Phase.LOADING_CHOICES:
-			return lambda _gesture: None
+			return self._announce_loading
 		if self.session.phase is Phase.CHOOSING and gesture.mainKeyName in {"leftArrow", "rightArrow"}:
 			return lambda _gesture: self._move_page(-1 if gesture.mainKeyName == "leftArrow" else 1)
 
@@ -198,6 +200,15 @@ class AssistantLayerController:
 		self._digit_handler = None
 		self._clear_gesture_bindings()
 		self._restore_default_gestures()
+
+	def _cancel_loading_choices(self, _gesture: Any) -> None:
+		self.finish()
+		# TRANSLATORS: Message spoken when Escape cancels an in-progress model lookup in the assistant layer.
+		nvda_ui.message(_("Model selection cancelled."))
+
+	def _announce_loading(self, _gesture: Any) -> None:
+		# TRANSLATORS: Message spoken when the user presses a key while models are still loading in the assistant layer.
+		nvda_ui.message(_("Still loading models. Press Escape to cancel."))
 
 	def script_error(self, _gesture: Any):
 		# TRANSLATORS: Message spoken when an invalid key is pressed in the AI assistant command layer.

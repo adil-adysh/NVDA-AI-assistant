@@ -149,6 +149,31 @@ class EnsureProviderServerReadyTests(unittest.TestCase):
 			mock_manager.ensure_running.assert_called_once_with(record, on_progress=None)
 			self.assertEqual(refreshed, ["llama-cpp-server"])
 
+	def test_refresh_catalog_false_skips_async_refresh(self) -> None:
+		"""Callers that refresh synchronously can skip duplicate background catalog refresh."""
+		config = SimpleNamespace(
+			provider="llama-cpp-server",
+			model_name="known-model",
+		)
+		record = SimpleNamespace(model_id="known-model")
+		mock_manager = MagicMock()
+		mock_manager.find_record.return_value = record
+
+		refreshed: list[str] = []
+		mock_cache = SimpleNamespace(refresh_async=refreshed.append)
+
+		settings_mod = sys.modules[f"{NAMESPACE}.config.settings"]
+		model_cache_mod = sys.modules[f"{NAMESPACE}.service.model_cache"]
+
+		with patch.object(background, "get_provider", return_value="llama-cpp-server"), \
+			 patch.object(settings_mod, "get_active_provider_config", return_value=config), \
+			 patch.object(background, "LlamaCppModelManager", return_value=mock_manager), \
+			 patch.object(model_cache_mod, "model_catalog_cache", mock_cache):
+			background.ensure_provider_server_ready(refresh_catalog=False)
+
+			mock_manager.ensure_running.assert_called_once_with(record, on_progress=None)
+			self.assertEqual(refreshed, [])
+
 	def test_raises_when_catalog_has_no_records_for_unknown_model(self) -> None:
 		config = SimpleNamespace(
 			provider="llama-cpp-server",

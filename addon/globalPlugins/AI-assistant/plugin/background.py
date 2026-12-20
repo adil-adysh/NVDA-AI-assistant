@@ -98,7 +98,11 @@ def _ensure_litert_server_ready_core(
 		supervisor.ensure_ready(timeout=60.0, on_progress=on_progress)
 
 
-def ensure_provider_server_ready(on_progress: Callable[[str], None] | None = None) -> None:
+def ensure_provider_server_ready(
+	on_progress: Callable[[str], None] | None = None,
+	*,
+	refresh_catalog: bool = True,
+) -> None:
 	"""Ensure the active managed local provider server is ready."""
 	provider = get_provider()
 	if provider == "litert-lm":
@@ -106,9 +110,10 @@ def ensure_provider_server_ready(on_progress: Callable[[str], None] | None = Non
 		# Startup discovery may have run before the managed server was ready.
 		# Refresh the shared catalog after readiness so model selection sees the
 		# server's actual model list immediately.
-		from ..service.model_cache import model_catalog_cache
+		if refresh_catalog:
+			from ..service.model_cache import model_catalog_cache
 
-		model_catalog_cache.refresh_async(provider)
+			model_catalog_cache.refresh_async(provider)
 		return
 	if provider != "llama-cpp-server":
 		return
@@ -123,9 +128,10 @@ def ensure_provider_server_ready(on_progress: Callable[[str], None] | None = Non
 	if record is None:
 		raise LLMProviderError(_("Unknown llama.cpp model: {model_id}").format(model_id=model_name))
 	manager.ensure_running(record, on_progress=on_progress)
-	from ..service.model_cache import model_catalog_cache
+	if refresh_catalog:
+		from ..service.model_cache import model_catalog_cache
 
-	model_catalog_cache.refresh_async(provider)
+		model_catalog_cache.refresh_async(provider)
 
 
 def _ensure_model_imported(

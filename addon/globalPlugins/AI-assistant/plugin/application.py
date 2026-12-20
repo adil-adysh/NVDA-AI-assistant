@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import threading
+from threading import Event, Timer
 from collections.abc import Callable
 from typing import Any, cast
 
@@ -64,6 +65,9 @@ def _translate(message: str) -> str:
 
 
 _ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
+
+
+_MODEL_LIST_LOADING_DELAY_SECONDS = 0.4
 
 
 class AIAssistantApplication:
@@ -552,10 +556,31 @@ class AIAssistantApplication:
 		"""
 		layer = self.layer_mode
 		provider_id = get_provider()
+		provider_label = get_provider_display_name(provider_id)
 		token = layer.begin_choices(provider_id)
+		fetching = Event()
+		readiness_announced = Event()
 
 		def current() -> bool:
 			return layer.accepts(token, get_provider()) and get_provider() == provider_id
+
+		def deliver_progress(message: str) -> None:
+			if fetching.is_set() and current():
+				nvda_ui.message(message)
+
+		def report_progress(message: str) -> None:
+			if not message or not fetching.is_set():
+				return
+			readiness_announced.set()
+			nvda_ui.queue(deliver_progress, message)
+
+		def announce_if_slow() -> None:
+			if fetching.is_set() and not readiness_announced.is_set():
+				nvda_ui.queue(
+					deliver_progress,
+					# TRANSLATORS: Message spoken when fetching the model list for the current provider takes a moment.
+					_("Loading models for {provider}…").format(provider=provider_label),
+				)
 
 		def deliver(models=None, error=None) -> None:
 			if not current():
@@ -573,13 +598,30 @@ class AIAssistantApplication:
 					lambda model_id: self._select_model_by_id(model_id) if current() else None)
 
 		def fetch() -> None:
+			fetching.set()
+			loading_timer = Timer(_MODEL_LIST_LOADING_DELAY_SECONDS, announce_if_slow)
+			loading_timer.daemon = True
+			loading_timer.start()
+			models = None
+			error = None
 			try:
 				if provider_id == "litert-lm":
-					ensure_provider_server_ready()
+					ensure_provider_server_ready(on_progress=report_progress, refresh_catalog=False)
 				if provider_id in {"litert-lm", "llama-cpp-server"}:
+					if readiness_announced.is_set():
+						nvda_ui.queue(
+							deliver_progress,
+							# TRANSLATORS: Message spoken after starting a local AI server when fetching its model list.
+							_("Fetching models for {provider}…").format(provider=provider_label),
+						)
 					provider_control_service.refresh_models(provider_id)
 				models = provider_control_service.list_enabled_models(provider_id)
-			except Exception as error:
+			except Exception as exc:
+				error = exc
+			finally:
+				fetching.clear()
+				loading_timer.cancel()
+			if error is not None:
 				nvda_ui.call(deliver, error=error)
 			else:
 				nvda_ui.call(deliver, models=models)
