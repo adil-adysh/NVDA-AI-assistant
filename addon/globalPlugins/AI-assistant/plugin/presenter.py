@@ -409,7 +409,7 @@ class UseCasePresenter:
 		}
 
 	def _refresh_available_models_async(self, provider_state: ProviderState) -> None:
-		model_catalog_cache.refresh_async(provider_state.provider)
+		model_catalog_cache.preload_async(provider_state.provider)
 
 	def _on_catalog_updated(self, provider: str, snapshot: ModelCatalogSnapshot) -> None:
 		if self._offload_io(lambda: self._on_catalog_updated(provider, snapshot)):

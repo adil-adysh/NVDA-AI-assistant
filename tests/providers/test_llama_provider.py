@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tempfile
+import types
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -65,8 +66,11 @@ class LlamaCppServerProviderTests(unittest.TestCase):
 			self.assertEqual(self.provider._resolve_sampling("qwen-preset"), pinned)
 
 	def test_list_models_offline_returns_catalog_records(self) -> None:
-		with patch.object(self.provider._llama_manager, "list_server_models", return_value=()):
+		offline = types.SimpleNamespace(is_running=False, is_adopted=False)
+		with patch.object(self.provider._llama_manager, "server_status", return_value=offline), \
+			patch.object(self.provider._llama_manager, "list_server_models") as mock_server_models:
 			models = self.provider.list_models()
+			mock_server_models.assert_not_called()
 			self.assertEqual({model.id for model in models}, {"qwen-preset", "vision-preset"})
 			qwen = next(model for model in models if model.id == "qwen-preset")
 			self.assertEqual(qwen.context_window, 8192)
@@ -75,12 +79,15 @@ class LlamaCppServerProviderTests(unittest.TestCase):
 	def test_list_models_online_ignores_server_only_entries(self) -> None:
 		server_items = [{"id": "qwen-preset", "meta": {"n_ctx_train": 16384}},
 			{"id": "dynamic-server-model", "owned_by": "llamacpp"}]
-		with patch.object(self.provider._llama_manager, "list_server_models", return_value=server_items):
+		online = types.SimpleNamespace(is_running=True, is_adopted=False)
+		with patch.object(self.provider._llama_manager, "server_status", return_value=online), \
+			patch.object(self.provider._llama_manager, "list_server_models", return_value=server_items):
 			model_ids = {model.id for model in self.provider.list_models()}
 			self.assertEqual(model_ids, {"qwen-preset", "vision-preset"})
 
 	def test_get_model_info_matches_exact_and_case_insensitive(self) -> None:
-		with patch.object(self.provider._llama_manager, "list_server_models", return_value=()):
+		offline = types.SimpleNamespace(is_running=False, is_adopted=False)
+		with patch.object(self.provider._llama_manager, "server_status", return_value=offline):
 			self.assertEqual(self.provider.get_model_info("qwen-preset").id, "qwen-preset")
 			self.assertEqual(self.provider.get_model_info("QWEN-PRESET").id, "qwen-preset")
 			self.assertIsNone(self.provider.get_model_info("nonexistent"))
@@ -90,6 +97,41 @@ class LlamaCppServerProviderTests(unittest.TestCase):
 			retry_backoff_seconds=0.1, generate_temperature=0.2, generate_top_k=0,
 			generate_top_p=0.9, generate_max_tokens=512)
 		self.assertIsNone(LlamaCppServerProvider(empty_config).get_model_info(None))
+
+	def test_openai_compat_ensure_model_available_is_silent(self) -> None:
+		spoken: list[str] = []
+		model = llama_cpp.OpenAICompatProvider.ensure_model_available(self.provider, on_progress=spoken.append)
+		self.assertEqual(model, "qwen-preset")
+		self.assertEqual(spoken, [])
+
+	def test_llama_manager_reports_loading_and_sibling_loading_states(self) -> None:
+		record = self.provider._llama_manager.find_record("qwen-preset")
+		messages: list[str] = []
+		self.provider._llama_manager._report_model_load_state(
+			record,
+			[{"id": "qwen-preset", "status": {"value": "loading"}}],
+			messages.append,
+		)
+		self.provider._llama_manager._report_model_load_state(
+			record,
+			[
+				{"id": "qwen-preset", "status": {"value": "unloaded"}},
+				{"id": "other-model", "status": {"value": "loading"}},
+			],
+			messages.append,
+		)
+		self.provider._llama_manager._report_model_load_state(
+			record,
+			[{"id": "qwen-preset", "status": {"value": "loaded"}}],
+			messages.append,
+		)
+		self.assertEqual(
+			messages,
+			[
+				"Loading model into memory…",
+				"Waiting for another llama.cpp model to finish loading…",
+			],
+		)
 
 	def test_supports_image_description(self) -> None:
 		with patch.object(self.provider, "get_model_info") as mock_info:

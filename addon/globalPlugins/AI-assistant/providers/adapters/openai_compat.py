@@ -441,10 +441,8 @@ class OpenAICompatProvider(LLMProvider):
 		return self._generate_openai_compat(messages, tools, stream_handler)
 
 	def ensure_model_available(self, on_progress: ProgressCallback | None = None) -> str | None:
-		model = self._resolve_model()
-		if on_progress is not None:
-			on_progress(f"Model {model or 'unknown'} is ready.")
-		return model
+		del on_progress
+		return self._resolve_model()
 
 	# ==================================================================
 	# Internal: model listing

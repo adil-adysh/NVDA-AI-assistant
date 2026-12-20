@@ -86,9 +86,9 @@ class AssistantLayerController:
 				handler = self._digit_handler
 				self._layered_script_to_run = lambda g: handler(digit)
 				return self.run_and_finish
-			# Non-digit in digit mode — error and exit.
+			# Non-digit in digit mode — explain expected input and exit.
 			self._layered_script_to_run = None
-			return self.script_error
+			return self._choice_script_error
 
 		self._layered_script_to_run = next(
 			(handler for key, handler in self._bindings if key == gesture.mainKeyName),
@@ -209,6 +209,15 @@ class AssistantLayerController:
 	def _announce_loading(self, _gesture: Any) -> None:
 		# TRANSLATORS: Message spoken when the user presses a key while models are still loading in the assistant layer.
 		nvda_ui.message(_("Still loading models. Press Escape to cancel."))
+
+	def _choice_script_error(self, _gesture: Any) -> None:
+		if len(self.session.choices) > 10:
+			# TRANSLATORS: Message spoken when an invalid key is pressed during paginated choice selection.
+			nvda_ui.message(_("Press a number to select a choice, left or right arrow to change pages, or Escape to cancel."))
+		else:
+			# TRANSLATORS: Message spoken when an invalid key is pressed during choice selection.
+			nvda_ui.message(_("Press a number to select a choice, or Escape to cancel."))
+		self.finish()
 
 	def script_error(self, _gesture: Any):
 		# TRANSLATORS: Message spoken when an invalid key is pressed in the AI assistant command layer.

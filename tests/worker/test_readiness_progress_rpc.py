@@ -61,3 +61,27 @@ def test_worker_readiness_stages_reach_client_before_final_response():
 	assert response["status"]["is_ready"]
 	assert messages == ["Starting local AI server…"]
 	assert frames.empty()
+
+
+def test_worker_restart_deduplicates_readiness_stages():
+	frames = []
+	server = server_module.WorkerServer.__new__(server_module.WorkerServer)
+	server._cmd_server = SimpleNamespace(is_connected=True, write_frame=frames.append)
+
+	class Executor:
+		def get_status(self):
+			return {"state": "restarting"}
+
+		def restart(self, **_kwargs):
+			import time
+			time.sleep(0.25)
+			return {"state": "ready_owned", "is_ready": True}
+
+	server.get_litert_executor = lambda: Executor()
+	server.get_llama_executor = lambda: Executor()
+	for cmd_type in ("litert_restart", "llama_restart"):
+		frames.clear()
+		server._handle_command({"type": cmd_type, "report_readiness_progress": True})
+		progress = [frame["stage"] for frame in frames if frame.get("type") == "runtime_progress"]
+		assert progress == ["restarting"]
+		assert frames[-1]["success"]

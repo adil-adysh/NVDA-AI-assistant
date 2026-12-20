@@ -43,11 +43,14 @@ class LlamaCppServerProvider(OpenAICompatProvider):
 	def list_models(self) -> tuple[ProviderModelInfo, ...]:
 		models: dict[str, ProviderModelInfo] = {}
 		records = self._llama_manager.list_presets()
-		server_items = {
-			str(item.get("id", "")).strip(): item
-			for item in self._llama_manager.list_server_models(refresh=True)
-			if str(item.get("id", "")).strip()
-		}
+		server_items: dict[str, dict[str, object]] = {}
+		status = self._llama_manager.server_status()
+		if getattr(status, "is_running", False) or getattr(status, "is_adopted", False):
+			server_items = {
+				str(item.get("id", "")).strip(): item
+				for item in self._llama_manager.list_server_models(refresh=True)
+				if str(item.get("id", "")).strip()
+			}
 		for record in records:
 			server_item = next((item for sid, item in server_items.items() if record.matches_server_id(sid)), None)
 			models[record.model_id] = self._model_info(record.model_id, server_item, record=record)

@@ -284,13 +284,34 @@ class AIAssistantApplication:
 		).start()
 
 	def _apply_litert_config_changes(self) -> None:
+		from ..config.settings import is_progress_enabled
 		from ..providers.runtime.server import get_litert_supervisor
+
+		def can_announce() -> bool:
+			return not self._terminating.is_set() and get_provider() == "litert-lm" and is_progress_enabled()
+
+		def deliver_progress(message: str) -> None:
+			if can_announce():
+				nvda_ui.message(message)
 
 		def apply_if_running() -> None:
 			supervisor = get_litert_supervisor()
 			status = supervisor.status(refresh=True)
 			if status.is_running and not status.is_adopted and not supervisor.matches_current_configuration(status=status):
-				supervisor.ensure_ready(timeout=60.0)
+				restarting = Event()
+				restarting.set()
+
+				def report_progress(message: str) -> None:
+					if message and restarting.is_set() and can_announce():
+						nvda_ui.queue(deliver_progress, message)
+
+				try:
+					supervisor.ensure_ready(timeout=60.0, on_progress=report_progress)
+				finally:
+					restarting.clear()
+				if can_announce():
+					# TRANSLATORS: Spoken after saving LiteRT-LM settings finishes restarting the server.
+					nvda_ui.queue(deliver_progress, _("LiteRT-LM server restarted."))
 
 		while True:
 			with self._litert_config_lock:

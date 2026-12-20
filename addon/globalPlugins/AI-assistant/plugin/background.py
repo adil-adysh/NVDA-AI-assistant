@@ -349,6 +349,7 @@ class BackgroundTaskRunner:
 	def start_model_preload(self) -> None:
 		def worker(token: CancellationToken) -> None:
 			provider = get_provider()
+			announced_progress = False
 			try:
 				check_cancelled()
 				readiness = self._readiness_service.evaluate_active()
@@ -358,10 +359,17 @@ class BackgroundTaskRunner:
 					log.debug("Skipping model preload for %s; provider is not ready", provider)
 					return
 				provider_name = get_provider_display_name(provider)
-				# TRANSLATORS: Spoken while checking model availability. {provider} is the provider name.
-				self._queue_delivery(token, nvda_ui.message, _("Checking {provider} model availability.").format(provider=provider_name))
+
+				def report_progress(text: str) -> None:
+					nonlocal announced_progress
+					from ..config.settings import is_progress_enabled
+					if not text or not is_progress_enabled():
+						return
+					announced_progress = True
+					self._queue_delivery(token, nvda_ui.message, text)
+
 				model = self._llm_service.ensure_model_available(
-					on_progress=lambda text: self._queue_delivery(token, nvda_ui.message, text)
+					on_progress=report_progress
 				)
 				check_cancelled()
 			except RequestCancelled:
@@ -369,8 +377,10 @@ class BackgroundTaskRunner:
 			except Exception as error:
 				self._report_error(token, error, ErrorContext(operation="model preload", provider=provider, origin="background preload", optional=True))
 			else:
-				# TRANSLATORS: Spoken when a provider model is ready. {provider} and {model} are their names.
-				self._queue_delivery(token, nvda_ui.message, _("{provider} model {model} is ready.").format(provider=provider_name, model=model))
+				from ..config.settings import is_progress_enabled
+				if announced_progress and is_progress_enabled():
+					# TRANSLATORS: Spoken when a provider model is ready. {provider} and {model} are their names.
+					self._queue_delivery(token, nvda_ui.message, _("{provider} model {model} is ready.").format(provider=provider_name, model=model))
 
 		token = CancellationToken()
 		self._start_worker(target=lambda: worker(token), name="BrowserAssistantModelPreload", token=token)
@@ -388,8 +398,8 @@ class BackgroundTaskRunner:
 						def deliver() -> None:
 							if not preparing.is_set():
 								return
-							from ..config.settings import get_one_shot_output_mode
-							if get_one_shot_output_mode() != "display_only":
+							from ..config.settings import get_one_shot_output_mode, is_progress_enabled
+							if get_one_shot_output_mode() != "display_only" and is_progress_enabled():
 								nvda_ui.message(message)
 						self._queue_delivery(token, deliver)
 					try:

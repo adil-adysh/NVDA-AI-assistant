@@ -50,7 +50,7 @@ def execute_runtime_command(server, frame, write, *, cancellation_requested: Cal
 				port=port,
 			), (lambda _text: None) if frame.get("report_readiness_progress") else None,
 				executor.get_status,
-				on_stage=lambda stage: write({"type": "runtime_progress", "stage": stage}),
+				on_stage=report_stage,
 			)
 
 			write(
@@ -130,7 +130,7 @@ def execute_runtime_command(server, frame, write, *, cancellation_requested: Cal
 			host = frame.get("host")
 			raw_port = frame.get("port")
 			port = int(raw_port) if raw_port is not None else None
-			status = executor.restart(
+			status = run_with_readiness_progress(lambda: executor.restart(
 				config=config,
 				timeout_seconds=timeout,
 				python_exe=python_exe,
@@ -138,6 +138,9 @@ def execute_runtime_command(server, frame, write, *, cancellation_requested: Cal
 				version=version,
 				host=host,
 				port=port,
+			), (lambda _text: None) if frame.get("report_readiness_progress") else None,
+				executor.get_status,
+				on_stage=report_stage,
 			)
 			write(
 				{
@@ -419,7 +422,7 @@ def execute_runtime_command(server, frame, write, *, cancellation_requested: Cal
 				startup_identity=startup_identity,
 			), (lambda _text: None) if frame.get("report_readiness_progress") else None,
 				executor.get_status,
-				on_stage=lambda stage: write({"type": "runtime_progress", "stage": stage}),
+				on_stage=report_stage,
 			)
 			write(
 				{
@@ -495,7 +498,7 @@ def execute_runtime_command(server, frame, write, *, cancellation_requested: Cal
 			context = int(frame.get("context") or 0)
 			alias = frame.get("alias")
 			startup_identity = frame.get("startup_identity")
-			status = executor.restart(
+			status = run_with_readiness_progress(lambda: executor.restart(
 				config=config,
 				model_id=model_id,
 				timeout_seconds=timeout,
@@ -508,6 +511,9 @@ def execute_runtime_command(server, frame, write, *, cancellation_requested: Cal
 				context=context,
 				alias=alias,
 				startup_identity=startup_identity,
+			), (lambda _text: None) if frame.get("report_readiness_progress") else None,
+				executor.get_status,
+				on_stage=report_stage,
 			)
 			write(
 				{

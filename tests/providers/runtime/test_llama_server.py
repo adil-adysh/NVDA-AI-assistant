@@ -73,6 +73,33 @@ class LlamaServerTests(unittest.TestCase):
 		supervisor.stop()
 		mock_native.stop.assert_called_once()
 
+	def test_restart_forwards_readiness_progress_on_worker_path(self) -> None:
+		client = Mock()
+		client.send_command.return_value = {"success": True, "status": {"state": "ready_owned", "is_ready": True}}
+		supervisor = MODULE.LlamaServerSupervisor(worker_client=client)
+		messages = []
+		on_progress = messages.append
+		supervisor.restart("C:/models/model.gguf", model_id="model", on_progress=on_progress)
+		cmd = client.send_command.call_args.args[0]
+		self.assertTrue(cmd["report_readiness_progress"])
+		self.assertIs(client.send_command.call_args.kwargs["on_progress"], on_progress)
+		self.assertEqual(messages, ["Restarting llama-server for model..."])
+
+	def test_wait_until_ready_reports_delayed_progress(self) -> None:
+		supervisor = MODULE.LlamaServerSupervisor()
+		status = Mock(is_running=True, is_adopted=False)
+		monotonic_values = iter([0.0, 10.5, 10.5])
+		healthy_values = iter([False, True])
+		messages = []
+		with (
+			patch.object(supervisor, "status", return_value=status),
+			patch.object(supervisor, "is_healthy", side_effect=lambda: next(healthy_values)),
+			patch.object(MODULE.time, "monotonic", side_effect=lambda: next(monotonic_values)),
+			patch.object(MODULE.time, "sleep"),
+		):
+			self.assertTrue(supervisor.wait_until_ready(timeout=20.0, on_progress=messages.append))
+		self.assertEqual(messages, ["Still preparing local AI. Please wait."])
+
 
 if __name__ == "__main__":
 	unittest.main()

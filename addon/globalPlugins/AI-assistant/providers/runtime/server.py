@@ -719,13 +719,13 @@ class LiteRTServerSupervisor:
 
 			self._report(on_progress, _("Restarting LiteRT-LM server on port {port}...").format(port=port))
 			try:
-				return native.restart(
+				return run_with_readiness_progress(lambda: native.restart(
 					str(python_exe),
 					cmd_args,
 					env,
 					startup_identity,
 					timeout_seconds=timeout,
-				)
+				), on_progress, native.status)
 			except RequestCancelled:
 				raise
 			except RuntimeError as exc:
@@ -749,7 +749,8 @@ class LiteRTServerSupervisor:
 			"port": port,
 			"version": self._version,
 		}
-		resp = client.send_command(cmd, timeout=timeout + 5.0)
+		cmd["report_readiness_progress"] = on_progress is not None
+		resp = client.send_command(cmd, timeout=timeout + 5.0, **({"on_progress": on_progress} if on_progress else {}))
 		if not resp.get("success", False) or resp.get("type") == "error":
 			err_msg = resp.get("error_message") or "Failed to restart LiteRT server"
 			raise LiteRTServerError(err_msg)
@@ -982,10 +983,10 @@ class LiteRTServerSupervisor:
 				)
 				if resp.get("success", False) and "models" in resp:
 					return set(resp["models"])
-			except RequestCancelled:
-				raise
 				if strict:
 					raise LiteRTServerError(resp.get("error_message") or _("Unable to discover LiteRT-LM models."))
+			except RequestCancelled:
+				raise
 			except Exception as exc:
 				if strict:
 					raise LiteRTServerError(str(exc)) from exc

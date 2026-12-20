@@ -756,3 +756,25 @@ def test_worker_status_distinguishes_owned_configuration_from_adoption():
 	status.is_adopted = False
 	supervisor.configure(config_provider=lambda: {"default": {"max_num_tokens": 2048}})
 	assert not supervisor.matches_current_configuration(status=status)
+
+
+def test_litert_restart_forwards_readiness_progress_on_worker_path():
+	client = mock.MagicMock()
+	client.send_command.return_value = {"success": True, "status": {"state": "ready_owned", "is_ready": True}}
+	supervisor = LiteRTServerSupervisor(worker_client=client)
+	messages = []
+	on_progress = messages.append
+	supervisor.restart(on_progress=on_progress)
+	cmd = client.send_command.call_args.args[0]
+	assert cmd["report_readiness_progress"] is True
+	assert client.send_command.call_args.kwargs["on_progress"] is on_progress
+	assert len(messages) == 1
+	assert "Restarting LiteRT-LM server" in messages[0]
+
+
+def test_list_server_models_strict_raises_on_worker_error():
+	client = mock.MagicMock()
+	client.send_command.return_value = {"success": False, "error_message": "worker failed"}
+	supervisor = LiteRTServerSupervisor(worker_client=client)
+	with pytest.raises(server_module.LiteRTServerError, match="worker failed"):
+		supervisor.list_server_models(strict=True)

@@ -26,7 +26,7 @@ from ..interfaces import LLMProviderError
 from ...core.cancellation import RequestCancelled
 from ...core.runtime_selection import runtime_launch
 from ...core.translation import _
-from ...core.readiness_progress import run_with_readiness_progress
+from ...core.readiness_progress import render_readiness_stage, run_with_readiness_progress
 
 log = logging.getLogger(__name__)
 
@@ -408,14 +408,14 @@ class LlamaServerSupervisor:
 		if native is not None:
 			env = dict(os.environ)
 			try:
-				status = native.restart(
+				status = run_with_readiness_progress(lambda: native.restart(
 					self.executable,
 					args,
 					env,
 					startup_identity,
 					running_model=model_id or model,
 					timeout_seconds=timeout,
-				)
+				), on_progress, native.status)
 				with self._models_cache_lock:
 					self._models_cache = None
 				return status
@@ -442,7 +442,8 @@ class LlamaServerSupervisor:
 			"executable": self.executable,
 			"startup_identity": startup_identity,
 		}
-		resp = client.send_command(cmd, timeout=timeout + 5.0)
+		cmd["report_readiness_progress"] = on_progress is not None
+		resp = client.send_command(cmd, timeout=timeout + 5.0, **({"on_progress": on_progress} if on_progress else {}))
 		if not resp.get("success", False) or resp.get("type") == "error":
 			err_msg = resp.get("error_message") or "Failed to restart llama-server"
 			raise LlamaServerError(err_msg)
@@ -515,14 +516,20 @@ class LlamaServerSupervisor:
 		timeout: float = 60.0,
 		on_progress: Callable[[str], None] | None = None,
 	) -> bool:
-		del on_progress
 		status = self.status(refresh=True)
 		if not status.is_running and not status.is_adopted:
 			raise LlamaServerError("llama-server exited before becoming ready")
 		if not self.is_healthy():
-			deadline = time.time() + timeout
-			while time.time() < deadline:
+			started_at = time.monotonic()
+			deadline = started_at + timeout
+			delayed_reported = False
+			while time.monotonic() < deadline:
 				time.sleep(POLL_INTERVAL)
+				if on_progress is not None and not delayed_reported and time.monotonic() - started_at >= 10.0:
+					delayed_reported = True
+					message = render_readiness_stage("delayed")
+					if message:
+						on_progress(message)
 				status = self.status(refresh=True)
 				if not status.is_running and not status.is_adopted:
 					raise LlamaServerError("llama-server exited before becoming ready")

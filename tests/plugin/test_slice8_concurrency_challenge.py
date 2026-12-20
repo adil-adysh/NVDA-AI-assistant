@@ -121,6 +121,7 @@ _stub_module(
 	set_model_name=lambda _name: None,
 	get_enabled_providers=lambda: ["litert-lm"],
 	get_local_startup_mode=lambda _provider: "lazy",
+	is_progress_enabled=lambda: True,
 	get_mcp_servers=lambda: (),
 	get_provider_state=lambda: types.SimpleNamespace(provider="litert-lm", model_name="model-1", backend_url=""),
 	register_language_resolver=lambda _cb: None,

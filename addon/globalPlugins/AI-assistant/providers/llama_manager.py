@@ -11,6 +11,7 @@ from inspect import signature
 from pathlib import Path
 from typing import Any
 
+from ..core.readiness_progress import render_readiness_stage
 from ..core.translation import _
 from ..core.cancellation import cancellation_event_scope, cancellation_scope, check_cancelled, RequestCancelled
 from .interfaces import LLMProviderError, DownloadCancelledError
@@ -154,6 +155,10 @@ class LlamaCppModelManager(ModelManagerProvider):
 	def list_server_models(self, *, refresh: bool = False) -> tuple[dict[str, object], ...]:
 		return tuple(self._supervisor.list_models(refresh=refresh))
 
+	def server_status(self) -> object:
+		"""Return the current llama-server supervisor status snapshot."""
+		return self._supervisor.status()
+
 	@property
 	def server_models_error(self) -> str | None:
 		error = getattr(self._supervisor, "models_error", None)
@@ -273,8 +278,6 @@ class LlamaCppModelManager(ModelManagerProvider):
 				raise ValueError(_("This preset is no longer registered."))
 			self.ensure_running(record, on_progress=on_progress, cancel_event=cancel_event)
 			check_cancelled()
-			if on_progress:
-				on_progress(_("Loading model. Files may download; use Stop operation to cancel."))
 			response = self._worker_command("llama_prepare_model", model_id=model_id,
 				timeout_seconds=300, report_readiness_progress=on_progress is not None,
 				**({"on_progress": on_progress} if on_progress else {}))
@@ -327,26 +330,52 @@ class LlamaCppModelManager(ModelManagerProvider):
 				raise LlamaServerError(response.get("error_message") or _("Could not configure the llama.cpp preset."))
 		if self._supervisor.is_running and not self._supervisor.matches_startup_configuration(
 			record.server_model, model_id=record.model_id, models_preset=preset_path, context=context):
+			if on_progress:
+				on_progress(_("Stopping previous llama.cpp server…"))
 			self._supervisor.stop()
 		if not self._supervisor.is_running and not self._supervisor.is_adopted and self._supervisor.is_healthy():
-			if not any(record.matches_server_id(str(item.get("id", "")))
-					for item in self._supervisor.list_models(refresh=True)):
+			items = self._supervisor.list_models(refresh=True)
+			if not any(record.matches_server_id(str(item.get("id", ""))) for item in items):
 				raise LLMProviderError(_("A llama-server is already running with a different preset. Stop it before switching models."))
 			self._supervisor.adopt(record.model_id)
+			self._report_model_load_state(record, items, on_progress)
 			return
 		if self._supervisor.is_running or self._supervisor.is_adopted:
 			if self._supervisor.is_healthy():
-				if any(record.matches_server_id(str(item.get("id", "")))
-						for item in self._supervisor.list_models(refresh=True)):
+				items = self._supervisor.list_models(refresh=True)
+				if any(record.matches_server_id(str(item.get("id", ""))) for item in items):
 					if not self._supervisor.is_running:
 						self._supervisor.adopt(record.model_id)
+					self._report_model_load_state(record, items, on_progress)
 					return
 				raise LLMProviderError(_("llama-server does not expose preset {model_id}").format(model_id=record.model_id))
+			if on_progress:
+				on_progress(_("Stopping previous llama.cpp server…"))
 			self._supervisor.stop()
 		self._supervisor.start(record.server_model, model_id=record.model_id,
 			models_preset=preset_path, context=context, on_progress=on_progress)
 		if not self._supervisor.wait_until_ready(on_progress=on_progress):
 			raise LLMProviderError(_("llama-server did not become ready"))
+
+	@staticmethod
+	def _report_model_load_state(record: LlamaModelRecord, items: Any, on_progress: Any) -> None:
+		if on_progress is None:
+			return
+		target = next((item for item in items if record.matches_server_id(str(item.get("id", "")))), None)
+		target_status = target.get("status") if isinstance(target, dict) else None
+		target_state = target_status.get("value") if isinstance(target_status, dict) else None
+		if target_state == "loading":
+			on_progress(render_readiness_stage("loading_model"))
+			return
+		if target_state == "unloaded":
+			other_loading = any(
+				isinstance(item.get("status"), dict)
+				and item["status"].get("value") == "loading"
+				and not record.matches_server_id(str(item.get("id", "")))
+				for item in items
+			)
+			if other_loading:
+				on_progress(_("Waiting for another llama.cpp model to finish loading…"))
 
 	def _stop_owned_router(self) -> None:
 		status = self._supervisor.status(refresh=True, strict=True)

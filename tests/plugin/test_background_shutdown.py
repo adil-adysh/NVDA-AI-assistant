@@ -58,7 +58,7 @@ _stub(
 	ProviderReadinessService=lambda: SimpleNamespace(),
 	get_provider_display_name=str,
 )
-_stub("config.settings", get_provider=lambda: "none", get_model_name=lambda: "")
+_stub("config.settings", get_provider=lambda: "none", get_model_name=lambda: "", is_progress_enabled=lambda: True)
 _stub(
 	"config.state",
 	subscribe_litert_server_config_change=lambda _callback: None,
@@ -91,9 +91,45 @@ def test_one_shot_preparation_feedback_obeys_output_mode(monkeypatch) -> None:
 	monkeypatch.setattr(runner, "_queue_delivery", lambda _token, callback, *args: callback(*args))
 	for mode in ("display_only", "speak_only", "speak_then_display"):
 		monkeypatch.setattr(settings, "get_one_shot_output_mode", lambda: mode, raising=False)
+		monkeypatch.setattr(settings, "is_progress_enabled", lambda: True, raising=False)
 		spoken.clear()
 		runner.run_use_case_in_background("summary", "Summary", lambda _result: None)
 		assert spoken == ([] if mode == "display_only" else ["Starting local AI server…"])
+	monkeypatch.setattr(settings, "get_one_shot_output_mode", lambda: "speak_only", raising=False)
+	monkeypatch.setattr(settings, "is_progress_enabled", lambda: False, raising=False)
+	spoken.clear()
+	runner.run_use_case_in_background("summary", "Summary", lambda _result: None)
+	assert spoken == []
+
+
+def test_model_preload_only_announces_when_progress_occurs(monkeypatch) -> None:
+	settings = sys.modules[f"{NAMESPACE}.config.settings"]
+	monkeypatch.setattr(settings, "is_progress_enabled", lambda: True, raising=False)
+	spoken = []
+	monkeypatch.setattr(background.nvda_ui, "message", spoken.append)
+	readiness = SimpleNamespace(provider="openai", can_infer=True, is_ready=True)
+
+	def run_preload(progress_message=None, *, progress_enabled=True):
+		spoken.clear()
+		monkeypatch.setattr(settings, "is_progress_enabled", lambda: progress_enabled, raising=False)
+		def ensure_model_available(on_progress=None):
+			if progress_message and on_progress:
+				on_progress(progress_message)
+			return "model-1"
+		runner = background.BackgroundTaskRunner(
+			SimpleNamespace(ensure_model_available=ensure_model_available),
+			SimpleNamespace(execute=lambda *_args, **_kwargs: None),
+			lambda _event: None,
+			readiness_service=SimpleNamespace(evaluate_active=lambda: readiness),
+		)
+		monkeypatch.setattr(runner, "_start_worker", lambda **kwargs: kwargs["target"]())
+		monkeypatch.setattr(runner, "_queue_delivery", lambda _token, callback, *args: callback(*args))
+		runner.start_model_preload()
+		return list(spoken)
+
+	assert run_preload() == []
+	assert run_preload("Downloading model…") == ["Downloading model…", "openai model model-1 is ready."]
+	assert run_preload("Downloading model…", progress_enabled=False) == []
 
 
 def test_queued_preparation_notice_is_discarded_after_readiness_finishes(monkeypatch) -> None:

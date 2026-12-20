@@ -141,3 +141,17 @@ def test_loading_choices_announces_keypress_and_escape_cancel(monkeypatch):
 	escape(types.SimpleNamespace(mainKeyName="escape"))
 	assert not layer.active
 	assert spoken == []
+	# Non-digit in single-page and paginated CHOOSING modes gives a clear hint and exits.
+	for count, expected in (
+		(3, "Press a number to select a choice, or Escape to cancel."),
+		(12, "Press a number to select a choice, left or right arrow to change pages, or Escape to cancel."),
+	):
+		spoken.clear()
+		layer.activate()
+		token = layer.begin_choices("openai")
+		layer.show_choices(token, "openai", [layer_module.Choice(str(i), str(i)) for i in range(count)], lambda _id: None)
+		spoken.clear()
+		invalid = layer.resolve_script(types.SimpleNamespace(mainKeyName="x"))
+		invalid(types.SimpleNamespace(mainKeyName="x"))
+		assert not layer.active
+		assert spoken == [expected]
