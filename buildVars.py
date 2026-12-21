@@ -103,9 +103,12 @@ excludedFiles: list[str] = [
 	# Paths are relative to the addon/ directory.
 	"**/tests/**",
 	"**/test/**",
+	"**/fixtures/**",
+	"**/.pytest_cache/**",
 	"globalPlugins/AI-assistant/**/test_*.py",
 	"globalPlugins/AI-assistant/**/*_test.py",
 	"**/conftest.py",
+	"**/pytest.ini",
 	"**/__pycache__/**",
 	"**/*.py[co]",
 ]

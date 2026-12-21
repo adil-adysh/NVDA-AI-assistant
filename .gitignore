@@ -23,6 +23,7 @@ manifest.ini
 *.pot
 *.nvda-addon
 .sconsign.dblite
+.scons-*.stamp
 
 # Versioned JSON artifacts
 

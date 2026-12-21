@@ -32,7 +32,11 @@ root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root))
 from tests.support import load_addon_module  # noqa: E402
 
-dll = root / "runtime_supervisor/target/x86_64-pc-windows-msvc/debug/runtime_supervisor.dll"
+candidates = (
+    root / "target/x86_64-pc-windows-msvc/debug/runtime_supervisor.dll",
+    root / "target/debug/runtime_supervisor.dll",
+)
+dll = next((path for path in candidates if path.is_file()), candidates[-1])
 loader = importlib.machinery.ExtensionFileLoader("runtime_supervisor", str(dll))
 spec = importlib.util.spec_from_file_location("runtime_supervisor", dll, loader=loader)
 native = importlib.util.module_from_spec(spec)

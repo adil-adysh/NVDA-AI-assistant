@@ -184,7 +184,6 @@ struct GroupedQueryAttention {
     num_kv_heads: usize,
     head_dim: usize,
     scale: f64,
-    query_pre_attn_scalar: f64,
     rope: Arc<RotaryEmbedding>,
 }
 
@@ -216,7 +215,6 @@ impl GroupedQueryAttention {
             num_kv_heads,
             head_dim,
             scale: 1.0 / (query_pre_attn_scalar.sqrt()),
-            query_pre_attn_scalar,
             rope,
         })
     }
@@ -339,15 +337,7 @@ pub struct HarrierModel {
     embed_tokens: candle_nn::Embedding,
     layers: Vec<DecoderLayer>,
     norm: RmsNorm,
-    rope: Arc<RotaryEmbedding>,
     hidden_size: usize,
-    num_heads: usize,
-    num_kv_heads: usize,
-    head_dim: usize,
-    intermediate_size: usize,
-    norm_eps: f64,
-    sliding_window: usize,
-    max_position_embeddings: usize,
     tokenizer: Tokenizer,
     device: Device,
 }
@@ -447,15 +437,7 @@ impl HarrierModel {
             embed_tokens,
             layers,
             norm,
-            rope,
             hidden_size,
-            num_heads: num_attention_heads,
-            num_kv_heads: num_key_value_heads,
-            head_dim,
-            intermediate_size,
-            norm_eps,
-            sliding_window,
-            max_position_embeddings,
             tokenizer,
             device,
         })

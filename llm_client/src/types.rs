@@ -1,8 +1,6 @@
 #![allow(dead_code)]
 
 use pyo3::prelude::*;
-#[allow(deprecated)]
-use pyo3::IntoPy;
 use serde::{Deserialize, Serialize};
 
 /// A chat message as sent to the OpenAI-compatible endpoint.
@@ -195,27 +193,29 @@ pub(crate) struct ErrorDetail {
 pub(crate) fn value_to_py(py: Python<'_>, value: &serde_json::Value) -> PyObject {
     match value {
         serde_json::Value::Null => py.None(),
-        serde_json::Value::Bool(b) => (*b).into_py(py),
+        serde_json::Value::Bool(b) => pyo3::types::PyBool::new(py, *b).to_owned().into_any().unbind(),
         serde_json::Value::Number(n) => {
             if let Some(i) = n.as_i64() {
-                i.into_py(py)
+                i.into_pyobject(py).map(|v| v.into_any().unbind()).unwrap_or_else(|e| match e {})
             } else if let Some(f) = n.as_f64() {
-                f.into_py(py)
+                f.into_pyobject(py).map(|v| v.into_any().unbind()).unwrap_or_else(|e| match e {})
             } else {
                 py.None()
             }
         }
-        serde_json::Value::String(s) => s.clone().into_py(py),
+        serde_json::Value::String(s) => pyo3::types::PyString::new(py, s).into_any().unbind(),
         serde_json::Value::Array(arr) => {
-            let list: Vec<PyObject> = arr.iter().map(|v| value_to_py(py, v)).collect();
-            list.into_py(py)
+            match pyo3::types::PyList::new(py, arr.iter().map(|v| value_to_py(py, v))) {
+                Ok(list) => list.into_any().unbind(),
+                Err(_) => py.None(),
+            }
         }
         serde_json::Value::Object(map) => {
             let dict = pyo3::types::PyDict::new(py);
             for (k, v) in map {
                 dict.set_item(k, value_to_py(py, v)).ok();
             }
-            dict.into()
+            dict.into_any().unbind()
         }
     }
 }

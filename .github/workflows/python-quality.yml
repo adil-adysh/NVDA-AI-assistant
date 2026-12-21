@@ -45,7 +45,7 @@ jobs:
       - run: uv run ruff check .
       - uses: moonrepo/setup-rust@v1
         with:
-          channel: "1.97.1"
+          inherit-toolchain: true
           profile: minimal
       - name: Build native Python test extensions
         env:
@@ -57,7 +57,7 @@ jobs:
           foreach ($crate in @("runtime_supervisor", "llm_client")) {
             cargo build --manifest-path "$crate/Cargo.toml" --release --locked
             if ($LASTEXITCODE -ne 0) { throw "$crate build failed" }
-            $extension = Get-ChildItem "$crate/target" -Recurse -Filter "$crate.dll" |
+            $extension = Get-ChildItem "target" -Recurse -Filter "$crate.dll" |
               Where-Object { $_.FullName -match '[\\/]release[\\/]' -and $_.FullName -notmatch '[\\/]deps[\\/]' } |
               Select-Object -First 1
             if (-not $extension) { throw "Built $crate.dll was not found" }

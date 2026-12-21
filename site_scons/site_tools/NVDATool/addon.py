@@ -13,8 +13,8 @@ def isTestArtifact(path: Path) -> bool:
 	parts = tuple(part.casefold() for part in path.parts)
 	name = parts[-1] if parts else ""
 	return (
-		any(part in {"test", "tests", "__pycache__", ".pytest_cache"} for part in parts[:-1])
-		or name == "conftest.py"
+		any(part in {"test", "tests", "fixtures", "__pycache__", ".pytest_cache"} for part in parts[:-1])
+		or name in {"conftest.py", "pytest.ini"}
 		or name.startswith("test_")
 		or name.endswith("_test.py")
 		or name.endswith((".pyc", ".pyo"))

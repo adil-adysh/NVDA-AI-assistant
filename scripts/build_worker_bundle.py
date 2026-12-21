@@ -10,8 +10,8 @@ import platform
 import shutil
 import sys
 import sysconfig
-import tempfile
 import urllib.request
+import uuid
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -21,23 +21,58 @@ PYTHON_VERSION = "3.13.12"
 PYTHON_SHA256 = "76f238f606250c87c6beac75dccd35ee99070a13490555936abb6cb64ecce3d0"
 PYTHON_URL = f"https://www.python.org/ftp/python/{PYTHON_VERSION}/python-{PYTHON_VERSION}-embed-amd64.zip"
 PYWIN32_VERSION = "311"
-WIN32_MODULES = ("win32api", "win32event", "win32file", "win32pipe", "win32process", "win32security", "win32job", "_win32sysloader")
+WIN32_MODULES = (
+	"win32api",
+	"win32event",
+	"win32file",
+	"win32pipe",
+	"win32process",
+	"win32security",
+	"win32job",
+	"_win32sysloader",
+)
 REQUIRED = (
-	"python.exe", "python313.dll", "python313.zip", "python313._pth",
-	"python3.dll", "vcruntime140.dll", "vcruntime140_1.dll",
-	"_ssl.pyd", "_socket.pyd", "_hashlib.pyd", "_ctypes.pyd", "select.pyd",
-	"runtime_supervisor.pyd", "pywintypes313.dll",
-	"pywintypes.py", "win32con.py", "ntsecuritycon.py", "bundle-manifest.json",
+	"python.exe",
+	"python313.dll",
+	"python313.zip",
+	"python313._pth",
+	"python3.dll",
+	"vcruntime140.dll",
+	"vcruntime140_1.dll",
+	"_ssl.pyd",
+	"_socket.pyd",
+	"_hashlib.pyd",
+	"_ctypes.pyd",
+	"select.pyd",
+	"runtime_supervisor.pyd",
+	"pywintypes313.dll",
+	"pywintypes.py",
+	"win32con.py",
+	"ntsecuritycon.py",
+	"bundle-manifest.json",
 	*(f"{name}.pyd" for name in WIN32_MODULES),
 )
 
 
+def _sha256_file(path: Path) -> str:
+	digest = hashlib.sha256()
+	with path.open("rb") as handle:
+		for chunk in iter(lambda: handle.read(65536), b""):
+			digest.update(chunk)
+	return digest.hexdigest()
+
+
 def forbidden(path: Path) -> bool:
 	parts = tuple(part.casefold() for part in path.parts)
+	name = path.name.casefold()
 	return (
-		any(part in {"test", "tests", "fixtures", "__pycache__", ".pytest_cache", "site-packages"} for part in parts)
-		or path.name.casefold().startswith("test_")
-		or path.name.casefold() in {"conftest.py", "pytest.ini"}
+		any(
+			part in {"test", "tests", "fixtures", "__pycache__", ".pytest_cache", "site-packages"}
+			for part in parts
+		)
+		or name.startswith("test_")
+		or name.endswith("_test.py")
+		or name in {"conftest.py", "pytest.ini"}
 		or path.suffix.casefold() in {".pyc", ".pyo"}
 	)
 
@@ -47,7 +82,12 @@ def build_stdlib_archive(source: Path, destination: Path) -> None:
 	with zipfile.ZipFile(destination, "w", zipfile.ZIP_DEFLATED) as archive:
 		for path in sorted(source.rglob("*.py")):
 			relative = path.relative_to(source)
-			if not forbidden(relative) and relative.parts[0] not in {"idlelib", "tkinter", "turtledemo", "ensurepip"}:
+			if not forbidden(relative) and relative.parts[0] not in {
+				"idlelib",
+				"tkinter",
+				"turtledemo",
+				"ensurepip",
+			}:
 				archive.writestr(relative.as_posix(), path.read_bytes())
 
 
@@ -75,8 +115,39 @@ def validate_bundle(path: Path) -> None:
 	for name, checksum in files.items():
 		if Path(name).name != name or not (path / name).is_file():
 			raise ValueError(f"Worker bundle manifest has missing or invalid file: {name}")
-		if checksum != hashlib.sha256((path / name).read_bytes()).hexdigest():
+		if checksum != _sha256_file(path / name):
 			raise ValueError(f"Worker bundle checksum mismatch: {name}")
+
+
+def _is_bundle_current(bundle_path: Path, supervisor_src: Path, license_src: Path) -> bool:
+	"""Return True when the installed bundle is valid and matches current inputs."""
+	if not bundle_path.is_dir() or not supervisor_src.is_file() or not license_src.is_file():
+		return False
+	try:
+		validate_bundle(bundle_path)
+		manifest = json.loads((bundle_path / "bundle-manifest.json").read_text(encoding="utf-8"))
+	except (OSError, ValueError, json.JSONDecodeError):
+		return False
+	files = manifest.get("files", {})
+	return (
+		files.get("runtime_supervisor.pyd") == _sha256_file(supervisor_src)
+		and files.get("PYWIN32-LICENSE.txt") == _sha256_file(license_src)
+	)
+
+
+def download_python_archive(archive_path: Path, *, url: str = PYTHON_URL, expected_sha256: str = PYTHON_SHA256) -> None:
+	"""Download the embeddable CPython archive atomically and verify its SHA-256."""
+	if archive_path.is_file() and _sha256_file(archive_path) == expected_sha256:
+		return
+	temp_path = archive_path.with_name(f"{archive_path.name}.{uuid.uuid4().hex}.part")
+	try:
+		with urllib.request.urlopen(url, timeout=60) as response, temp_path.open("wb") as output:
+			shutil.copyfileobj(response, output)
+		if _sha256_file(temp_path) != expected_sha256:
+			raise ValueError("Official worker Python archive checksum mismatch")
+		temp_path.replace(archive_path)
+	finally:
+		temp_path.unlink(missing_ok=True)
 
 
 def validate_build_environment() -> None:
@@ -94,21 +165,30 @@ def validate_build_environment() -> None:
 		)
 
 
+def _create_staging_dir(cache: Path) -> Path:
+	"""Create a staging dir that inherits the parent ACL (unlike TemporaryDirectory's 0o700)."""
+	staging = cache / f"bundle-{uuid.uuid4().hex}"
+	staging.mkdir()
+	return staging
+
+
 def build_worker_bundle(*, allow_existing: bool = False) -> None:
 	if allow_existing:
 		validate_bundle(BUNDLE)
 		return
 	validate_build_environment()
+	supervisor_src = ADDON_ROOT / "lib" / "runtime_supervisor.pyd"
+	license_src = ROOT / "scripts" / "licenses" / "pywin32-311.txt"
+	if _is_bundle_current(BUNDLE, supervisor_src, license_src):
+		print(f"Private CPython worker at {BUNDLE} is up to date")
+		return
 	cache = ROOT / "dist" / "worker-build"
 	cache.mkdir(parents=True, exist_ok=True)
 	archive_path = cache / f"python-{PYTHON_VERSION}-embed-amd64.zip"
-	if not archive_path.exists():
-		with urllib.request.urlopen(PYTHON_URL, timeout=60) as response, archive_path.open("wb") as output:
-			shutil.copyfileobj(response, output)
-	if hashlib.sha256(archive_path.read_bytes()).hexdigest() != PYTHON_SHA256:
-		raise ValueError("Official worker Python archive checksum mismatch")
-	with tempfile.TemporaryDirectory(prefix="bundle-", dir=cache) as staging:
-		bundle = Path(staging) / "worker_host"
+	download_python_archive(archive_path)
+	staging = _create_staging_dir(cache)
+	try:
+		bundle = staging / "worker_host"
 		bundle.mkdir()
 		with zipfile.ZipFile(archive_path) as archive:
 			for item in archive.infolist():
@@ -125,12 +205,17 @@ def build_worker_bundle(*, allow_existing: bool = False) -> None:
 		for name in ("pywintypes.py", "win32con.py", "ntsecuritycon.py"):
 			shutil.copy2(site / "win32" / "lib" / name, bundle)
 		shutil.copy2(site / "pywin32_system32" / "pywintypes313.dll", bundle)
-		shutil.copy2(ROOT / "scripts" / "licenses" / "pywin32-311.txt", bundle / "PYWIN32-LICENSE.txt")
-		shutil.copy2(ADDON_ROOT / "lib" / "runtime_supervisor.pyd", bundle)
+		shutil.copy2(license_src, bundle / "PYWIN32-LICENSE.txt")
+		shutil.copy2(supervisor_src, bundle)
 		(bundle / "python313._pth").write_text("python313.zip\n.\n..\n../lib\n", encoding="utf-8")
 		manifest = {
-			"python": PYTHON_VERSION, "pywin32": PYWIN32_VERSION,
-			"files": {file.name: hashlib.sha256(file.read_bytes()).hexdigest() for file in bundle.iterdir() if file.is_file()},
+			"python": PYTHON_VERSION,
+			"pywin32": PYWIN32_VERSION,
+			"files": {
+				file.name: _sha256_file(file)
+				for file in bundle.iterdir()
+				if file.is_file()
+			},
 		}
 		(bundle / "bundle-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 		validate_bundle(bundle)
@@ -148,6 +233,9 @@ def build_worker_bundle(*, allow_existing: bool = False) -> None:
 			raise
 		if backup.exists():
 			shutil.rmtree(backup)
+	finally:
+		if staging.exists():
+			shutil.rmtree(staging)
 	print(f"Installed private CPython worker at {BUNDLE}")
 
 

@@ -15,12 +15,12 @@ from typing import Final
 # Linters aren't aware about them.
 # To avoid PyRight `reportUndefinedVariable` errors about them they are imported explicitly.
 # When using other  Scons functions please add them to the line below.
-from SCons.Script import EnsurePythonVersion, Variables, BoolVariable, Environment, Copy
+from SCons.Script import EnsurePythonVersion, Variables, BoolVariable, Environment, Copy, Value
 
 # Imports for type hints
 from SCons.Node import FS
 from scripts.build_worker_bundle import REQUIRED as worker_bundle_files
-from scripts.build import project_build_command
+from scripts.build import PYO3_EXTENSIONS, project_build_command
 
 # Add-on localization exchange facility and the template requires Python 3.10.
 # For best practice, use Python 3.11 or later to align with NVDA development.
@@ -45,16 +45,21 @@ def validateVersionNumber(key: str, val: str, _):
 
 
 def expandGlobs(patterns: Iterable[str], rootdir: Path = Path(".")) -> list[FS.Entry]:
-	return [env.Entry(e) for pattern in patterns for e in rootdir.glob(pattern.lstrip('/'))]
+	return [env.Entry(e) for pattern in patterns for e in rootdir.glob(pattern.lstrip("/"))]
 
 
 def isVendorSource(file: FS.Entry) -> bool:
 	return "addon/globalPlugins/AI-assistant/lib/" in Path(str(file)).as_posix()
 
 
+def existingPaths(paths: Iterable[Path]) -> list[str]:
+	return [str(path) for path in paths if path.is_file()]
+
+
 addonDir: Final = Path("addon/")
 localeDir: Final = addonDir / "locale"
 docsDir: Final = addonDir / "doc"
+addonPluginDir: Final = addonDir / "globalPlugins" / "AI-assistant"
 
 
 vars = Variables()
@@ -73,7 +78,7 @@ env.Append(
 if env["dev"]:
 	from datetime import date
 
-	versionTimestamp = date.today().strftime('%Y%m%d')
+	versionTimestamp = date.today().strftime("%Y%m%d")
 	version = f"{versionTimestamp}.0.0"
 	env["addon_info"]["addon_version"] = version
 	env["versionNumber"] = version
@@ -90,7 +95,7 @@ env.Append(**env["addon_info"])
 addonFile = env.File("${addon_name}-${addon_version}.nvda-addon")
 addon = env.NVDAAddon(addonFile, env.Dir(addonDir), excludePatterns=buildVars.excludedFiles)
 
-langDirs: list[FS.Dir] = [env.Dir(d) for d in env.Glob(localeDir/"*/") if d.isdir()]
+langDirs: list[FS.Dir] = [env.Dir(d) for d in env.Glob(localeDir / "*/") if d.isdir()]
 
 # Allow all NVDA's gettext po files to be compiled in source/locale, and manifest files to be generated
 moByLang: dict[str, FS.File] = {}
@@ -110,61 +115,152 @@ pythonFiles = expandGlobs(buildVars.pythonSources)
 for file in pythonFiles:
 	env.Depends(addon, file)
 
-def buildRustArtifacts(target, source, env):
-	command = project_build_command(*(["--debug"] if env["dev"] else []))
-	subprocess.run(command, cwd=env.Dir("#").abspath, check=True)
-	Path(str(target[0])).write_text("ok\n", encoding="utf-8")
+
+def makeComponentAction(component: str, stamp_path: Path | None = None):
+	def _action(target, source, env):
+		extra = ["--only", component]
+		if env["dev"]:
+			extra.append("--debug")
+		command = project_build_command(*extra)
+		subprocess.run(command, cwd=env.Dir("#").abspath, check=True)
+		if stamp_path is not None:
+			stamp_path.write_text("debug\n" if env["dev"] else "release\n", encoding="utf-8")
+
+	return _action
 
 
-rust_build_stamp = Path(".scons-rust-build.stamp")
-rust_build_sources = [
-	Path("scripts/build.py"),
-	Path("scripts/build_worker_bundle.py"),
-	Path("addon/globalPlugins/AI-assistant/worker/__main__.py"),
-	Path("uv.lock"),
-	Path("pyproject.toml"),
-	Path(".python-version"),
-	Path("scripts/licenses/pywin32-311.txt"),
-	Path("nvda_ui_host/Cargo.toml"),
-	Path("nvda_ui_host/Cargo.lock"),
-	Path("nvda_ui_host/package.json"),
-	Path("nvda_ui_host/package-lock.json"),
-	Path("nvda_ui_host/svelte.config.js"),
-	Path("nvda_ui_host/vite.config.js"),
-	Path("memory_engine/Cargo.toml"),
-	Path("memory_engine/pyproject.toml"),
-	Path("llm_client/Cargo.toml"),
-	Path("llm_client/Cargo.lock"),
-	Path("embedding_engine/Cargo.toml"),
-	Path("embedding_engine/Cargo.lock"),
-	Path("embedding_engine/pyproject.toml"),
-	Path("runtime_supervisor/Cargo.toml"),
-	Path("runtime_supervisor/Cargo.lock"),
-	Path("mcp_client_prototype/Cargo.toml"),
-	Path("mcp_client_prototype/Cargo.lock"),
-]
-rust_build_sources.extend(Path("nvda_ui_host/src").glob("**/*.rs"))
-rust_build_sources.extend(Path("nvda_ui_host/webui/src").glob("**/*"))
-rust_build_sources.extend(Path("nvda_ui_host/assets").glob("**/*"))
-rust_build_sources.extend(Path("memory_engine/src").glob("**/*.rs"))
-rust_build_sources.extend(Path("llm_client/src").glob("**/*.rs"))
-rust_build_sources.extend(Path("embedding_engine/src").glob("**/*.rs"))
-rust_build_sources.extend(Path("runtime_supervisor/src").glob("**/*.rs"))
-rust_build_sources.extend(Path("mcp_client_prototype/src").glob("**/*.rs"))
-rust_build_sources.extend(Path("mcp_client_prototype/tests").glob("**/*.rs"))
-
-worker_bundle_outputs = [
-	str(Path("addon/globalPlugins/AI-assistant/worker_host") / name)
-	for name in worker_bundle_files
-]
-worker_bundle_outputs.append("addon/globalPlugins/AI-assistant/mcp_manager.exe")
-
-rust_bundle = env.Command(
-	[str(rust_build_stamp), *worker_bundle_outputs],
-	[str(path) for path in rust_build_sources if path.exists()],
-	buildRustArtifacts,
+build_profile = Value("debug" if env["dev"] else "release")
+shared_rust_sources = existingPaths(
+	[
+		Path("scripts/build.py"),
+		Path("Cargo.toml"),
+		Path("Cargo.lock"),
+		Path("rust-toolchain.toml"),
+		Path("uv.lock"),
+		Path("pyproject.toml"),
+		Path(".python-version"),
+	]
 )
-env.Depends(addon, rust_bundle)
+
+# Web UI bundle
+webui_stamp = Path(".scons-webui.stamp")
+webui_sources = existingPaths(
+	[
+		Path("scripts/build.py"),
+		Path("nvda_ui_host/package.json"),
+		Path("nvda_ui_host/package-lock.json"),
+		Path("nvda_ui_host/svelte.config.js"),
+		Path("nvda_ui_host/vite.config.js"),
+		*Path("nvda_ui_host/webui/src").glob("**/*"),
+	]
+)
+webui_outputs = [
+	str(webui_stamp),
+	"nvda_ui_host/assets/host.js",
+	"nvda_ui_host/assets/host.css",
+]
+webui_target = env.Command(
+	webui_outputs,
+	webui_sources,
+	makeComponentAction("webui", webui_stamp),
+)
+
+# Native WebView2 UI host
+host_stamp = Path(".scons-host.stamp")
+generated_webui_assets = {"host.js", "host.css"}
+host_static_assets = [
+	path
+	for path in Path("nvda_ui_host/assets").glob("**/*")
+	if path.is_file() and path.name not in generated_webui_assets
+]
+host_sources = [
+	*shared_rust_sources,
+	*existingPaths(
+		[
+			Path("nvda_ui_host/Cargo.toml"),
+			Path("nvda_ui_host/.cargo/config.toml"),
+			Path("nvda_ui_host/build.rs"),
+			*Path("nvda_ui_host/src").glob("**/*.rs"),
+			*host_static_assets,
+		]
+	),
+	build_profile,
+]
+host_target = env.Command(
+	[str(host_stamp), str(addonPluginDir / "ui_host" / "nvda_ui_host.exe")],
+	host_sources,
+	makeComponentAction("host", host_stamp),
+)
+env.Depends(host_target, webui_target)
+env.Depends(addon, host_target)
+
+# Rust MCP manager binary
+mcp_sources = [
+	*shared_rust_sources,
+	*existingPaths(
+		[
+			Path("mcp_client_prototype/Cargo.toml"),
+			Path("mcp_client_prototype/build.rs"),
+			*Path("mcp_client_prototype/src").glob("**/*.rs"),
+		]
+	),
+	build_profile,
+]
+mcp_manager_target = env.Command(
+	[str(addonPluginDir / "mcp_manager.exe")],
+	mcp_sources,
+	makeComponentAction("mcp_manager"),
+)
+env.Depends(addon, mcp_manager_target)
+
+# PyO3 native extension crates
+pyo3_targets = {}
+for spec in PYO3_EXTENSIONS:
+	crate_rel = spec.crate_dir.relative_to(Path.cwd()) if spec.crate_dir.is_absolute() else spec.crate_dir
+	crate_sources = [
+		*shared_rust_sources,
+		*existingPaths(
+			[
+				crate_rel / "Cargo.toml",
+				crate_rel / "pyproject.toml",
+				crate_rel / "build.rs",
+				*(crate_rel / "src").glob("**/*.rs"),
+			]
+		),
+		build_profile,
+	]
+	target = env.Command(
+		[str(addonPluginDir / "lib" / f"{spec.name}.pyd")],
+		crate_sources,
+		makeComponentAction(spec.name),
+	)
+	pyo3_targets[spec.name] = target
+	env.Depends(addon, target)
+
+# Private CPython worker bundle
+worker_bundle_stamp = Path(".scons-worker-bundle.stamp")
+worker_bundle_sources = existingPaths(
+	[
+		Path("scripts/build.py"),
+		Path("scripts/build_worker_bundle.py"),
+		Path("addon/globalPlugins/AI-assistant/worker/__main__.py"),
+		Path("uv.lock"),
+		Path("pyproject.toml"),
+		Path(".python-version"),
+		Path("scripts/licenses/pywin32-311.txt"),
+	]
+)
+worker_bundle_outputs = [
+	str(worker_bundle_stamp),
+	*(str(addonPluginDir / "worker_host" / name) for name in worker_bundle_files),
+]
+worker_bundle_target = env.Command(
+	worker_bundle_outputs,
+	worker_bundle_sources,
+	makeComponentAction("worker_bundle", worker_bundle_stamp),
+)
+env.Depends(worker_bundle_target, pyo3_targets["runtime_supervisor"])
+env.Depends(addon, worker_bundle_target)
 
 # Convert markdown files to html
 # We need at least doc in English and should enable the Help button for the add-on in Add-ons Manager
@@ -178,7 +274,7 @@ if (readmeFile := Path("readme.md")).is_file():
 	readmeTarget = env.Command(str(readmePath), str(readmeFile), Copy("$TARGET", "$SOURCE"))
 	env.Depends(addon, readmeTarget)
 
-for mdFile in env.Glob(docsDir/"*/*.md"):
+for mdFile in env.Glob(docsDir / "*/*.md"):
 	# the title of the html file is translated based on the contents of something in the moFile for a language.
 	# Thus, we find the moFile for this language and depend on it if it exists.
 	lang = mdFile.dir.name
@@ -205,10 +301,25 @@ env.Alias("mergePot", mergePot)
 env.Depends(mergePot, i18nFiles)
 
 # Generate Manifest path
-manifest = env.NVDAManifest(env.File(addonDir/"manifest.ini"), "manifest.ini.tpl")
+manifest = env.NVDAManifest(env.File(addonDir / "manifest.ini"), "manifest.ini.tpl")
 # Ensure manifest is rebuilt if buildVars is updated.
 env.Depends(manifest, "buildVars.py")
 
 env.Depends(addon, manifest)
 env.Default(addon)
-env.Clean(addon, [".sconsign.dblite", str(rust_build_stamp), "addon/doc/" + buildVars.baseLanguage + "/"])
+env.Clean(
+	addon,
+	[
+		".sconsign.dblite",
+		".scons-rust-build.stamp",
+		str(webui_stamp),
+		str(host_stamp),
+		str(worker_bundle_stamp),
+		"addon/doc/" + buildVars.baseLanguage + "/",
+		str(addonPluginDir / "worker_host"),
+		str(addonPluginDir / "mcp_manager.exe"),
+		str(addonPluginDir / "ui_host" / "nvda_ui_host.exe"),
+		str(addonPluginDir / "ui_host" / "assets"),
+		*(str(addonPluginDir / "lib" / f"{spec.name}.pyd") for spec in PYO3_EXTENSIONS),
+	],
+)

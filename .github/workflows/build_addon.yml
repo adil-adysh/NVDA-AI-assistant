@@ -47,8 +47,8 @@ jobs:
 
       - name: Build addon
         run: |
-          scons
-          scons pot
+          uv run scons
+          uv run scons pot
 
       - name: Verify packaged worker and runtime contracts
         env:
