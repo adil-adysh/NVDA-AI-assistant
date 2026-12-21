@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from types import SimpleNamespace
 
+from ..core.translation import _
 from ..context.pipeline import ContextPipeline
 from ..context.navigation import build_llm_navigation_candidates
 from ..prompts import build_extraction_structure_summary_prompt
@@ -26,7 +27,7 @@ class StructureSummaryUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="structure_summary",
-			description="Summarize page structure, including headings, links, and interactive elements.",
+			description=_("Summarize page structure, including headings, links, and interactive elements."),
 			extraction_intent=ExtractionIntent(
 				requests=(
 					PageStructureRequest(),
@@ -58,9 +59,9 @@ class StructureSummaryUseCase(UseCase):
 			),
 			build_result=self._build_result,
 			emit=emit,
-			collecting_message="Collecting page content...",
-			building_prompt_message="Building structure summary prompt...",
-			llm_request_message="Generating structure summary...",
+			collecting_message=_("Collecting page content..."),
+			building_prompt_message=_("Building structure summary prompt..."),
+			llm_request_message=_("Generating structure summary..."),
 			context_reducer=kwargs.get("_context_reducer"),
 			query=kwargs.get("query") if isinstance(kwargs.get("query"), str) else None,
 		)
@@ -84,7 +85,7 @@ class StructureSummaryUseCase(UseCase):
 		result_metadata["structure_summary_structured"] = validated.structured
 		return UseCaseResult(
 			success=True,
-			message="Structure summary ready",
+			message=_("Structure summary ready"),
 			initial_text=None,
 			output_text=output_text,
 			output_html=html_output,

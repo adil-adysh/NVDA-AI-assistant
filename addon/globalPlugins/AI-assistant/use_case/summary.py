@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..core.translation import _
 from ..context.pipeline import ContextPipeline
 from ..prompts import build_extraction_summary_prompt
 from ..context.types import ExtractionIntent, PageStructureRequest, PageTextRequest, PromptContext
@@ -19,7 +20,7 @@ class SummaryUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="summary",
-			description="Summarize the current page content.",
+			description=_("Summarize the current page content."),
 			extraction_intent=ExtractionIntent(
 				requests=(
 					PageTextRequest(),
@@ -53,9 +54,9 @@ class SummaryUseCase(UseCase):
 			),
 			build_result=self._build_result,
 			emit=emit,
-			collecting_message="Collecting page content...",
-			building_prompt_message="Building summary prompt...",
-			llm_request_message="Generating summary...",
+			collecting_message=_("Collecting page content..."),
+			building_prompt_message=_("Building summary prompt..."),
+			llm_request_message=_("Generating summary..."),
 			context_reducer=kwargs.get("_context_reducer"),
 			query=kwargs.get("query") if isinstance(kwargs.get("query"), str) else None,
 		)

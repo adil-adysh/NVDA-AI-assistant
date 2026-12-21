@@ -14,10 +14,8 @@ mode is controlled from the active model session instead.
 
 from __future__ import annotations
 
-import builtins
-from collections.abc import Callable
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import wx
 from gui import guiHelper
@@ -26,6 +24,7 @@ from gui.guiHelper import (
 )
 from logHandler import log
 
+from ..core.translation import _
 from ..providers.endpoints import resolve_litert_endpoint
 from ..config.settings import (
 	LOCAL_STARTUP_MODES, build_provider_config, get_local_startup_mode,
@@ -43,13 +42,6 @@ from ..providers.registry import (
 )
 from ..service.error_reporter import ErrorContext, error_reporter
 from .task_runner import TaskHandle, background_tasks
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 def build_configure_dialog(

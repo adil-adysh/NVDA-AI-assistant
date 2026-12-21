@@ -2,12 +2,12 @@
 # pyright: reportMissingImports=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownParameterType=false
 from __future__ import annotations
 
-import builtins
 import threading
 from collections.abc import Callable
 import logging
-from typing import Any, TYPE_CHECKING, cast
+from typing import Any, TYPE_CHECKING
 
+from ..core.translation import _
 from ..core.cancellation import CancellationToken, RequestCancelled, cancellation_scope, check_cancelled
 from ..providers.interfaces import LLMProviderError, ProviderConfigurationError
 from ..providers.runtime.server import LiteRTServerError, get_litert_supervisor
@@ -223,14 +223,6 @@ def _ensure_model_imported(
 		"Please open the Model Manager from the AI Assistant menu "
 		"to download it."
 	)
-
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 class BackgroundTaskRunner:

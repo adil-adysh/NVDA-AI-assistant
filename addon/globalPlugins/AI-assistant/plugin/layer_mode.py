@@ -2,21 +2,15 @@
 # pyright: reportMissingImports=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownParameterType=false
 from __future__ import annotations
 
-import builtins
 from collections.abc import Callable, Sequence
-from typing import Any, cast
+from typing import Any
 
 from logHandler import log
 
+from ..core.translation import _
 from ..ui import nvda_ui
 from ..core.command_session import Choice, CommandSession, Phase
 
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 # Keys that trigger a sub-mode (stay active, rebind to digits).
 _SUB_MODE_KEYS: frozenset[str] = frozenset({"t", "m"})

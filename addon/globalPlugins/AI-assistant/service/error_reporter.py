@@ -1,7 +1,6 @@
 """Single boundary for converting failures into user-visible notifications."""
 from __future__ import annotations
 
-import builtins
 from collections.abc import Callable
 from dataclasses import dataclass
 import threading
@@ -12,13 +11,6 @@ import logging
 from .error_presentation import ErrorPresentation, Translator, present_error
 
 log = logging.getLogger(__name__)
-
-try:
-	_ = builtins._
-except AttributeError:
-	def _(text: str) -> str:
-		return text
-
 
 @dataclass(frozen=True, slots=True)
 class ErrorContext:

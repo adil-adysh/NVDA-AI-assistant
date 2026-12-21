@@ -249,7 +249,7 @@ class LiteRTModelManager(ModelManagerProvider):
 		"""
 		parsed = lookup_catalog_friendly_name(model_id)
 		if parsed is None:
-			raise LLMProviderError(f"Unknown model: {model_id}")
+			raise LLMProviderError(_('Unknown model: {model_id}').format(model_id=model_id))
 
 		model_def, variant = parsed
 		if variant is not None:
@@ -266,10 +266,10 @@ class LiteRTModelManager(ModelManagerProvider):
 		def _on_bytes(downloaded: int, total: int) -> None:
 			if total > 0:
 				pct = downloaded * 100 // total
-				on_progress(f"Downloading {dl_filename} ({pct}%)", downloaded, total)
+				on_progress(_("Downloading {name} ({percent}%)").format(name=dl_filename, percent=pct), downloaded, total)
 			else:
 				mb = downloaded / 1024 / 1024
-				on_progress(f"Downloading {dl_filename} ({mb:.0f} MB)", downloaded, total)
+				on_progress(_("Downloading {name} ({mb:.0f} MB)").format(name=dl_filename, mb=mb), downloaded, total)
 
 		svc.download(
 			model_name=dl_filename,
@@ -319,7 +319,7 @@ class LiteRTModelManager(ModelManagerProvider):
 		except ModelImportError as exc:
 			raise LLMProviderError(str(exc)) from exc
 		if parsed.file_suffix == ".gguf":
-			raise LLMProviderError("GGUF files require a llama.cpp-compatible provider")
+			raise LLMProviderError(_("GGUF files require a llama.cpp-compatible provider"))
 		if parsed.kind is ModelSourceKind.HUGGING_FACE and not parsed.artifact:
 			raise LLMProviderError(_("Select a single LiteRT-LM artifact using repo#file=model.litertlm."))
 
@@ -353,10 +353,10 @@ class LiteRTModelManager(ModelManagerProvider):
 			try:
 				model_path = svc.stage_local_file(parsed.source, cache_name)
 			except Exception as exc:
-				raise LLMProviderError(f"Could not stage model file: {exc}") from exc
+				raise LLMProviderError(_('Could not stage model file: {exc}').format(exc=exc)) from exc
 			delete_source = False
 		else:
-			raise LLMProviderError("Unsupported LiteRT import source")
+			raise LLMProviderError(_("Unsupported LiteRT import source"))
 
 		supervisor = self._get_supervisor()
 		supervisor.inspect_model_context(parsed.model_id, model_path=model_path)
@@ -385,7 +385,7 @@ class LiteRTModelManager(ModelManagerProvider):
 			# Unknown IDs came from the server registry. Remove only that exact
 			# imported ID; aliases like "model.litertlm" are not identities.
 			if model_id.lower() not in {item.lower() for item in server_ids}:
-				raise LLMProviderError(f"Unknown model: {model_id}")
+				raise LLMProviderError(_('Unknown model: {model_id}').format(model_id=model_id))
 			try:
 				supervisor.delete_model(model_id)
 			except LiteRTServerError as exc:
@@ -398,7 +398,7 @@ class LiteRTModelManager(ModelManagerProvider):
 			self._invalidate_caches()
 			return
 
-		model_def, _ = parsed
+		model_def, _variant = parsed
 
 		# Collect all friendly_names belonging to this model.
 		sibling_fns: set[str] = {model_def.friendly_name, model_def.model_id}

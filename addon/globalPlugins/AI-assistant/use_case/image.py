@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..core.translation import _
 from ..context.pipeline import ContextPipeline
 from ..prompts import build_image_description_prompt
 from ..context.types import ExtractionIntent, ForegroundImageRequest, ImageContext, PromptContext
@@ -20,7 +21,7 @@ class ImageDescriptionUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="describe_image",
-			description="Describe the current foreground window screenshot.",
+			description=_("Describe the current foreground window screenshot."),
 			extraction_intent=ExtractionIntent(requests=(ForegroundImageRequest(),)),
 			prompt_key="image_description",
 			tools=(),
@@ -41,10 +42,12 @@ class ImageDescriptionUseCase(UseCase):
 
 			provider_name = get_provider_display_name(llm_service.provider_name())
 			model_name = get_model_name().strip()
-			model_label = f"model {model_name}" if model_name else "model"
+			model_label = _("model {name}").format(name=model_name) if model_name else _("model")
 			raise FeatureNotSupportedError(
-				f"The selected {model_label} does not support image description. "
-				f"Switch to a vision-capable model on {provider_name} to describe images."
+				_("The selected {model_label} does not support image description. "
+				"Switch to a vision-capable model on {provider_name} to describe images.").format(
+					model_label=model_label, provider_name=provider_name,
+				)
 			)
 
 		return self.execute_prompted_use_case(
@@ -61,9 +64,9 @@ class ImageDescriptionUseCase(UseCase):
 			),
 			build_result=self._build_result,
 			emit=emit,
-			collecting_message="Collecting screenshot context...",
-			building_prompt_message="Building image description prompt...",
-			llm_request_message="Generating image description...",
+			collecting_message=_("Collecting screenshot context..."),
+			building_prompt_message=_("Building image description prompt..."),
+			llm_request_message=_("Generating image description..."),
 		)
 
 	def _get_image_context(self, prompt_context: PromptContext) -> ImageContext:
@@ -85,7 +88,7 @@ class ImageDescriptionUseCase(UseCase):
 			)
 		return UseCaseResult(
 			success=True,
-			message="Image description ready",
+			message=_("Image description ready"),
 			initial_image_base64=image_context.image_base64,
 			output_text=response.text,
 			output_html=html_output,

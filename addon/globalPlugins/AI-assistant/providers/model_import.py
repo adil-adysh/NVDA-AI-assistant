@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 import re
+from ..core.translation import _
 from ..core.llama_model_source import validate_standalone_gguf
 
 
@@ -72,7 +73,7 @@ def parse_model_import_source(
 	raw_source = str(source or "").strip()
 	is_llama = str(provider_id or "").strip().lower() in {"llama-cpp", "llama-cpp-server"}
 	if not raw_source:
-		raise ModelImportError("Model source cannot be empty")
+		raise ModelImportError(_("Model source cannot be empty"))
 	if raw_source.lower().startswith("hf://"):
 		raw_source = raw_source[5:]
 	fragment = ""
@@ -82,21 +83,21 @@ def parse_model_import_source(
 	path = Path(raw_source)
 	if not fragment and path.suffix.lower() in _SUPPORTED_FILE_SUFFIXES:
 		if not path.is_file():
-			raise ModelImportError(f"Model file does not exist: {raw_source}")
+			raise ModelImportError(_('Model file does not exist: {raw_source}').format(raw_source=raw_source))
 		if is_llama:
 			validate_standalone_gguf(raw_source)
 		resolved_id = _validate_model_id(model_id or path.stem)
 		return ModelImportRequest(raw_source, ModelSourceKind.LOCAL_FILE, resolved_id)
 
 	if "\\" in raw_source or raw_source.startswith((".", "/")) or re.match(r"^[A-Za-z]:[/\\]", raw_source):
-		raise ModelImportError("Local model files must use .gguf, .litert, or .litertlm")
+		raise ModelImportError(_("Local model files must use .gguf, .litert, or .litertlm"))
 
 	variant = None
 	repo = raw_source
 	if is_llama and ":" in repo:
 		repo, variant = repo.rsplit(":", 1)
 		if not variant or any(char in variant for char in "\\\x00\r\n"):
-			raise ModelImportError("Invalid Hugging Face variant")
+			raise ModelImportError(_("Invalid Hugging Face variant"))
 	if "@" in repo:
 		repo, revision = repo.rsplit("@", 1)
 	elif not is_llama and ":" in repo:
@@ -104,9 +105,9 @@ def parse_model_import_source(
 	else:
 		revision = "main"
 	if not repo or any(part in {"", ".", ".."} for part in repo.split("/")) or any(char in repo for char in "[]:#@\x00\r\n"):
-		raise ModelImportError(f"Invalid Hugging Face repository: {repo!r}")
+		raise ModelImportError(_('Invalid Hugging Face repository: {repo!r}').format(repo=repo))
 	selector_value = revision + (f"#{fragment}" if fragment else "")
-	resolved_revision, artifact, _ = _parse_huggingface_selector(selector_value)
+	resolved_revision, artifact, _variant = _parse_huggingface_selector(selector_value)
 	if is_llama and artifact:
 		validate_standalone_gguf(artifact)
 	default_id = model_id or _default_model_id(repo, resolved_revision, variant)
@@ -130,11 +131,11 @@ def _parse_huggingface_selector(value: str) -> tuple[str, str | None, None]:
 		if fragment.startswith("file="):
 			artifact = fragment[5:]
 		else:
-			raise ModelImportError("Hugging Face selector must use #file=PATH")
+			raise ModelImportError(_("Hugging Face selector must use #file=PATH"))
 	if not revision or any(char in revision for char in "\\\x00\r\n"):
-		raise ModelImportError(f"Invalid Hugging Face revision: {revision!r}")
+		raise ModelImportError(_('Invalid Hugging Face revision: {revision!r}').format(revision=revision))
 	if artifact is not None and (not artifact or artifact.startswith("/") or any(char in artifact for char in "\\\x00\r\n") or ".." in artifact):
-		raise ModelImportError(f"Invalid Hugging Face artifact: {artifact!r}")
+		raise ModelImportError(_('Invalid Hugging Face artifact: {artifact!r}').format(artifact=artifact))
 	return revision, artifact, variant
 
 
@@ -148,5 +149,5 @@ def _default_model_id(repo: str, revision: str, variant: str | None) -> str:
 def _validate_model_id(value: str) -> str:
 	model_id = str(value or "").strip()
 	if not model_id or _INVALID_MODEL_ID.search(model_id):
-		raise ModelImportError(f"Invalid model ID: {value!r}")
+		raise ModelImportError(_('Invalid model ID: {value!r}').format(value=value))
 	return model_id

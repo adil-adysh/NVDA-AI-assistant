@@ -32,6 +32,7 @@ from ..service.model_cache import model_capability_cache, model_catalog_cache
 from ..service.error_reporter import ErrorContext, error_reporter
 from .task_runner import TaskHandle, UiDispatcher, background_tasks
 from ..core.cancellation import cancellation_event_scope
+from ..core.translation import _
 from ..core.operation_outcome import OperationOutcome
 from .model_filters import matches_model_filters
 from . import nvda_ui

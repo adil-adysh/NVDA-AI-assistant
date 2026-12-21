@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Callable, Sequence, TypeVar
 
+from ..core.translation import _
 from .protocols import CollectorInput, ContextCollector
 from .request_registry import ContextRequestRegistry
 from .types import (
@@ -151,9 +152,9 @@ class ContextPipeline:
 		try:
 			snapshot = self._main_thread_executor(self._page_extractor)
 		except Exception as error:
-			raise ContextCollectionError("Unable to obtain page snapshot") from error
+			raise ContextCollectionError(_("Unable to obtain page snapshot")) from error
 		if not isinstance(snapshot, ExtractionSnapshot):
-			raise ContextCollectionError("Page extractor returned no usable snapshot")
+			raise ContextCollectionError(_("Page extractor returned no usable snapshot"))
 		return snapshot
 
 	def _resolve_focused_text_snapshot(
@@ -168,11 +169,11 @@ class ContextPipeline:
 		try:
 			snapshot = self._main_thread_executor(self._focused_text_extractor)
 		except Exception as error:
-			raise ContextCollectionError("Unable to obtain focused edit-box text") from error
+			raise ContextCollectionError(_("Unable to obtain focused edit-box text")) from error
 		if not isinstance(snapshot, FocusedTextSnapshot):
-			raise ContextCollectionError("Focused control is not an editable text field")
+			raise ContextCollectionError(_("Focused control is not an editable text field"))
 		if not snapshot.text.strip():
-			raise ContextCollectionError("The focused edit box contains no text")
+			raise ContextCollectionError(_("The focused edit box contains no text"))
 		return snapshot
 
 	def _resolve_image_snapshots(

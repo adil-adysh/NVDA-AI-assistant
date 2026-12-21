@@ -1,24 +1,23 @@
 from __future__ import annotations
 
-import builtins
 import math
 import re
 import subprocess
 import threading
 import time
 from collections.abc import Callable
-from typing import Any, Optional, cast
+from typing import Any, Optional
 
 import wx
 from gui import guiHelper
 from logHandler import log
 
+from ..core.translation import _
 from ..config import defaults
 from ..providers.interfaces import DownloadCancelledError
 from ..service.error_reporter import ErrorContext, error_reporter
 from .task_runner import UiDispatcher
 
-_ = cast(Callable[[str], str], getattr(builtins, "_", lambda s: s))
 
 _BYTES_PER_MB = 1024 * 1024
 _BYTES_PER_GB = 1024 * 1024 * 1024
@@ -35,23 +34,23 @@ def bytes_to_gb(bytes_value: int) -> float:
 
 def format_size(bytes_value: int) -> str:
 	if bytes_value >= _BYTES_PER_GB:
-		return f"{bytes_to_gb(bytes_value):.1f} GB"
-	return f"{bytes_to_mb(bytes_value):.0f} MB"
+		return _("{size:.1f} GB").format(size=bytes_to_gb(bytes_value))
+	return _("{size:.0f} MB").format(size=bytes_to_mb(bytes_value))
 
 
 def format_eta(seconds: float) -> str:
 	if seconds < 0:
-		return "estimating time"
+		return _("estimating time")
 	rounded = int(round(seconds))
 	if rounded < 10:
-		return "almost done"
+		return _("almost done")
 	if rounded < 60:
-		return f"{rounded} seconds remaining"
+		return _("{seconds} seconds remaining").format(seconds=rounded)
 	if rounded < 3600:
 		minutes = int(round(rounded / 60))
-		return f"{minutes} minutes remaining"
+		return _("{minutes} minutes remaining").format(minutes=minutes)
 	hours = int(round(rounded / 3600))
-	return f"{hours} hours remaining"
+	return _("{hours} hours remaining").format(hours=hours)
 
 
 # ------------------------------------------------------------------
@@ -343,14 +342,14 @@ class DownloadProgressTracker:
 		now = time.time()
 
 		if not self.announced_start:
-			self._speak("Downloading model, total size " + format_size(total_bytes))
+			self._speak(_("Downloading model, total size {size}").format(size=format_size(total_bytes)))
 			self.announced_start = True
 			self.start_time = now
 			self.last_time = now
 			self.last_downloaded_bytes = downloaded_bytes
 			self.last_announce_time = now
 			if downloaded_bytes >= total_bytes:
-				self._speak("Download complete")
+				self._speak(_("Download complete"))
 				self.last_announced_percent = 100
 				self.finished = True
 			return
@@ -394,9 +393,9 @@ class DownloadProgressTracker:
 
 		if should_announce:
 			if progress_percent == 100:
-				self._speak("Download complete")
+				self._speak(_("Download complete"))
 			else:
-				self._speak(f"{progress_percent}% complete, {format_eta(eta_seconds)}")
+				self._speak(_("{percent}% complete, {eta}").format(percent=progress_percent, eta=format_eta(eta_seconds)))
 			self.last_announced_percent = progress_percent
 			self.last_announce_time = now
 

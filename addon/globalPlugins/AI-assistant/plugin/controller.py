@@ -2,9 +2,7 @@
 # pyright: reportMissingImports=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownParameterType=false, reportUntypedBaseClass=false
 from __future__ import annotations
 
-import builtins
-from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
 import globalPluginHandler
 import gui
@@ -12,14 +10,8 @@ import wx
 from logHandler import log
 from scriptHandler import script
 
+from ..core.translation import _
 from .application import AIAssistantApplication
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
@@ -269,21 +261,17 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def script_error(self, gesture: Any):
 		self._app.layer_mode.script_error(gesture)
 
+	@script(description=_("Runs the command assigned to the pressed key in the active AI assistant layer."))
 	def script_layerDispatch(self, gesture: Any):
-		"""Route NVDA's directly bound scripts through command-session ownership."""
+		# NVDA directly invokes the bound script, so route it through the layer session.
 		script_fn = self._app.layer_mode.resolve_script(gesture)
 		if script_fn is not None:
 			script_fn(gesture)
 
+	@script(description=_("Selects an item from the active numbered AI assistant list."))
 	def script_digitSelect(self, gesture: Any):
-		"""Digit key handler invoked directly by NVDA for bound ``kb:0``-``kb:9``.
-
-		NVDA's ``_getObjScript`` resolves bound gestures via
-		``getattr(obj, 'script_%s' % scriptName)``, bypassing
-		``getScript`` entirely.  This method re-enters the layer
-		through ``resolve_script`` so ``_digit_handler`` can
-		dispatch the selected digit.
-		"""
+		# NVDA resolves digit bindings directly through _getObjScript, bypassing getScript.
+		# Re-enter the layer so the digit handler can dispatch the selected item.
 		script_fn = self._app.layer_mode.resolve_script(gesture)
 		if script_fn is not None:
 			script_fn(gesture)

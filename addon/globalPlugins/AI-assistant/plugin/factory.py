@@ -2,8 +2,6 @@
 # pyright: reportMissingImports=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownParameterType=false
 from __future__ import annotations
 
-import builtins
-from typing import Callable, cast
 
 from ..context.collectors.image import ImageContextCollector
 from ..context.collectors.focused_text import FocusedTextCollector
@@ -45,13 +43,6 @@ from ..tools.policy import DefaultToolPermissionPolicy
 from ..service.mcp_dispatch import dispatch_mcp_worker_command
 from ..use_case.engine import UseCaseEngine
 from .types import PluginServices
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 def build_plugin_services() -> PluginServices:

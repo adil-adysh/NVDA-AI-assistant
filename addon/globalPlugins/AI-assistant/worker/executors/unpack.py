@@ -22,6 +22,11 @@ if TYPE_CHECKING:
 	from collections.abc import Callable
 	from ...core.job.cancellation import CancellationToken
 
+try:
+	from ...core.translation import _
+except (ImportError, ValueError):
+	from core.translation import _  # type: ignore[no-redef]
+
 from .download import OperationCancelledError
 from .verify import stream_sha256
 
@@ -93,7 +98,7 @@ def unpack_zip(
 		raise FileNotFoundError(f"Zip file not found: {src_zip}")
 
 	if on_progress:
-		on_progress(f"Extracting {src_zip.name}...", 10.0)
+		on_progress(_("Extracting {filename}...").format(filename=src_zip.name), 10.0)
 
 	# Stage beside the destination so renames remain on the same filesystem.
 	target_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -132,7 +137,7 @@ def unpack_zip(
 
 		if expected_files_sha256:
 			if on_progress:
-				on_progress("Verifying extracted files...", 60.0)
+				on_progress(_("Verifying extracted files..."), 60.0)
 
 			for rel_path, expected_hash in expected_files_sha256.items():
 				if cancel_token and cancel_token.is_cancelled:
@@ -153,7 +158,7 @@ def unpack_zip(
 					)
 
 		if on_progress:
-			on_progress(f"Installing {target_dir.name}...", 90.0)
+			on_progress(_("Installing {name}...").format(name=target_dir.name), 90.0)
 
 		if cancel_token and cancel_token.is_cancelled:
 			raise OperationCancelledError("Unpack installation cancelled")
@@ -182,7 +187,7 @@ def unpack_zip(
 				logger.warning("Previous runtime backup could not be removed: %s", backup)
 
 	if on_progress:
-		on_progress(f"Ready: {target_dir.name}", 100.0)
+		on_progress(_("Ready: {name}").format(name=target_dir.name), 100.0)
 
 	logger.info("Successfully unpacked %s to %s", src_zip.name, target_dir)
 	return target_dir

@@ -49,7 +49,11 @@ def expandGlobs(patterns: Iterable[str], rootdir: Path = Path(".")) -> list[FS.E
 
 
 def isVendorSource(file: FS.Entry) -> bool:
-	return "addon/globalPlugins/AI-assistant/lib/" in Path(str(file)).as_posix()
+	path = Path(str(file)).as_posix()
+	return any(
+		f"addon/globalPlugins/AI-assistant/{directory}/" in path
+		for directory in ("lib", "worker_host")
+	)
 
 
 def existingPaths(paths: Iterable[Path]) -> list[str]:

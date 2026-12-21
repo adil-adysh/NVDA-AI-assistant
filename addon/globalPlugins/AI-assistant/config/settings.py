@@ -8,6 +8,7 @@ import logging
 import re
 from typing import Any, TYPE_CHECKING
 
+from ..core.translation import _
 from . import defaults
 from .state import (
 	ProviderState,
@@ -82,7 +83,7 @@ def get_max_tool_calls() -> int:
 
 def set_max_tool_calls(value: int) -> None:
 	if type(value) is not int or not 1 <= value <= defaults.MAX_TOOL_CALLS:
-		raise ValueError("Maximum tool calls must be an integer between 1 and 1000")
+		raise ValueError(_("Maximum tool calls must be an integer between 1 and 1000"))
 	_set_value("maxToolCalls", value)
 
 
@@ -97,7 +98,7 @@ def get_mcp_servers() -> tuple[McpServerConfig, ...]:
 		try:
 			server = McpServerConfig.from_dict(item)
 			if server.server_id in seen:
-				raise ValueError("duplicate MCP server_id")
+				raise ValueError(_("duplicate MCP server_id"))
 			seen.add(server.server_id)
 			servers.append(server)
 		except (TypeError, ValueError) as error:
@@ -108,14 +109,14 @@ def get_mcp_servers() -> tuple[McpServerConfig, ...]:
 def set_mcp_servers(servers: Sequence[McpServerConfig | dict[str, Any]]) -> None:
 	"""Persist a bounded, validated set of MCP server configurations."""
 	if len(servers) > 128:
-		raise ValueError("At most 128 MCP servers may be configured")
+		raise ValueError(_("At most 128 MCP servers may be configured"))
 	validated = tuple(
 		server if isinstance(server, McpServerConfig) else McpServerConfig.from_dict(server)
 		for server in servers
 	)
 	identities = [server.server_id for server in validated]
 	if len(identities) != len(set(identities)):
-		raise ValueError("MCP server IDs must be unique")
+		raise ValueError(_("MCP server IDs must be unique"))
 	_set_value("mcpServers", [server.to_dict() for server in validated])
 
 
@@ -133,15 +134,15 @@ def get_mcp_approved_tool_ids() -> frozenset[str]:
 def set_mcp_approved_tool_ids(tool_ids: Sequence[str]) -> None:
 	"""Persist explicit per-tool approvals; provider-wide approvals are unsupported."""
 	if len(tool_ids) > 4096:
-		raise ValueError("At most 4096 MCP tool approvals may be stored")
+		raise ValueError(_("At most 4096 MCP tool approvals may be stored"))
 	if any(not isinstance(tool_id, str) or not tool_id.startswith("mcp:") or len(tool_id) > 256 for tool_id in tool_ids):
-		raise ValueError("MCP approvals must use a valid MCP tool ID")
+		raise ValueError(_("MCP approvals must use a valid MCP tool ID"))
 	_set_value("mcpApprovedToolIds", sorted(set(tool_ids)))
 
 
 def _mcp_credential_key(server_id: str) -> str:
 	if not isinstance(server_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", server_id):
-		raise ValueError("Invalid MCP server ID")
+		raise ValueError(_("Invalid MCP server ID"))
 	return f"mcpServer_{server_id}ApiToken"
 
 
@@ -156,7 +157,7 @@ def get_mcp_server_token(server_id: str) -> str:
 def set_mcp_server_token(server_id: str, token: str) -> None:
 	"""Store a bearer token under a top-level DPAPI-encrypted config key."""
 	if not isinstance(token, str) or len(token) > 8192 or not token.isascii() or "\r" in token or "\n" in token:
-		raise ValueError("MCP bearer token must be at most 8192 characters and contain no line breaks")
+		raise ValueError(_("MCP bearer token must be at most 8192 characters and contain no line breaks"))
 	_set_value(_mcp_credential_key(server_id), token.strip())
 
 
@@ -252,7 +253,7 @@ def get_embedding_conversation_memory_enabled() -> bool:
 def set_embedding_model(model_id: str) -> None:
 	model_id = str(model_id).strip()
 	if not model_id:
-		raise ValueError("Embedding model cannot be empty")
+		raise ValueError(_("Embedding model cannot be empty"))
 	_set_value("embeddingModel", model_id)
 
 
@@ -275,7 +276,7 @@ def set_embedding_conversation_memory_enabled(enabled: bool) -> None:
 def set_provider(provider: str) -> None:
 	provider_value = str(provider or "").strip().lower()
 	if provider_value not in get_provider_ids() | {"openai_compat"}:
-		raise ValueError(f"Unsupported provider: {provider}")
+		raise ValueError(_('Unsupported provider: {provider}').format(provider=provider))
 	_set_value("provider", provider_value, notify=True)
 
 
@@ -458,7 +459,7 @@ def set_local_startup_mode(provider: str, mode: str) -> None:
 	prefix = _LOCAL_STARTUP_KEYS.get(str(provider).strip().lower())
 	mode = str(mode).strip().lower()
 	if prefix is None or mode not in LOCAL_STARTUP_MODES:
-		raise ValueError("Unsupported local provider startup policy")
+		raise ValueError(_("Unsupported local provider startup policy"))
 	_set_value(prefix + "StartupMode", mode)
 
 
@@ -466,7 +467,7 @@ def _get_openai_endpoint_paths(provider: str) -> tuple[str, str]:
 	"""Return the OpenAI-compatible endpoint paths for *provider*."""
 	spec = get_provider_config_spec(provider)
 	if spec is None:
-		raise ValueError(f"Unsupported provider: {provider}")
+		raise ValueError(_('Unsupported provider: {provider}').format(provider=provider))
 	chat_path = (
 		_read_string(spec.chat_path_key, spec.chat_path_default)
 		if spec.chat_path_key
@@ -492,7 +493,7 @@ def build_provider_config(provider: str) -> "OpenAICompatConfig":
 
 	spec = get_provider_config_spec(provider)
 	if spec is None:
-		raise ValueError(f"Unsupported provider: {provider}")
+		raise ValueError(_('Unsupported provider: {provider}').format(provider=provider))
 	model_name = _get_model_name_for(provider)
 	chat_path, models_path = _get_openai_endpoint_paths(provider)
 	return OpenAICompatConfig(
@@ -611,7 +612,7 @@ def get_one_shot_output_mode() -> str:
 
 def set_one_shot_output_mode(value: str) -> None:
 	if value not in ONE_SHOT_OUTPUT_MODES:
-		raise ValueError(f"Invalid one-shot output mode: {value}")
+		raise ValueError(_('Invalid one-shot output mode: {value}').format(value=value))
 	_set_value("oneShotOutputMode", value)
 
 
@@ -790,7 +791,7 @@ def set_openai_compat_config(config: "OpenAICompatConfig", activate: bool = True
 	provider = str(config.provider or "").strip().lower()
 	spec = get_provider_config_spec(provider)
 	if spec is None:
-		raise ValueError(f"Unsupported provider: {provider}")
+		raise ValueError(_('Unsupported provider: {provider}').format(provider=provider))
 
 	values: dict[str, Any] = {
 		spec.model_key: config.model_name,
@@ -856,7 +857,7 @@ def compare_provider_model_name(provider_id: str, expected: str, value: str) -> 
 	"""Replace a selection only if an asynchronous operation still owns it."""
 	spec = get_provider_config_spec(provider_id)
 	if spec is None:
-		raise ValueError("Unsupported provider")
+		raise ValueError(_("Unsupported provider"))
 	changed = _config_store.compare_and_set(spec.model_key, expected, value)
 	if changed:
 		_notify_provider_state_changed()
@@ -867,7 +868,7 @@ def set_provider_model_name(provider_id: str, model_name: str) -> None:
 	"""Update one provider's selection without activating another provider."""
 	spec = get_provider_config_spec(provider_id)
 	if spec is None:
-		raise ValueError("Unsupported provider")
+		raise ValueError(_("Unsupported provider"))
 	_set_value(spec.model_key, str(model_name).strip(), notify=True)
 
 
@@ -875,7 +876,7 @@ def set_model_name(modelName: str) -> None:
 	provider = get_provider()
 	spec = get_provider_config_spec(provider)
 	if spec is None:
-		raise ValueError(f"Unsupported provider: {provider}")
+		raise ValueError(_('Unsupported provider: {provider}').format(provider=provider))
 	_set_value(spec.model_key, str(modelName).strip(), notify=True)
 
 
@@ -887,7 +888,7 @@ def set_server_url(serverUrl: str) -> None:
 	provider = get_provider()
 	spec = get_provider_config_spec(provider)
 	if spec is None:
-		raise ValueError(f"Unsupported provider: {provider}")
+		raise ValueError(_('Unsupported provider: {provider}').format(provider=provider))
 	_set_value(spec.base_url_key, str(serverUrl).strip(), notify=True)
 
 

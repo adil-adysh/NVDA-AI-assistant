@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+from ..core.translation import _
 from ..core.thinking import extract_thinking_trace
 from ..context.types import ExtractionIntent, FocusedElementTextRequest, FocusedTextSnapshot, PromptContext
 from ..prompts import build_proofreading_prompt
@@ -13,10 +14,10 @@ from .types import UseCaseResult
 
 PROOFREAD_DEFINITION = DeclarativeUseCaseDefinition(
 	id="proofread",
-	description="Correct spelling and grammar in the focused edit box.",
+	description=_("Correct spelling and grammar in the focused edit box."),
 	extraction_intent=ExtractionIntent(requests=(FocusedElementTextRequest(),)),
 	prompt_key="proofreading",
-	result_message="Spelling and grammar correction ready",
+	result_message=_("Spelling and grammar correction ready"),
 )
 
 

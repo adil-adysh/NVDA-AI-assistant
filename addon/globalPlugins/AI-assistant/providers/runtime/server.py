@@ -135,7 +135,7 @@ def _resolve_litert_python(python_exe: Path) -> Path:
 	"""Verify *python_exe* exists or raise :exc:`LiteRTServerError`."""
 	if not python_exe.is_file():
 		raise LiteRTServerError(
-			"LiteRT runtime is not installed. Call install() first or download it from the settings panel."
+			_("LiteRT runtime is not installed. Call install() first or download it from the settings panel.")
 		)
 	return python_exe
 
@@ -182,7 +182,7 @@ def _validate_model_id(model_id: str) -> str:
 		or "\\" in value
 		or any(part in {"", ".", ".."} for part in value.split("/"))
 	):
-		raise LiteRTServerError(f"Invalid LiteRT-LM model ID: {model_id!r}")
+		raise LiteRTServerError(_('Invalid LiteRT-LM model ID: {model_id!r}').format(model_id=model_id))
 	return value
 
 
@@ -196,7 +196,7 @@ def _validate_huggingface_artifact(artifact: str) -> str:
 		or value.startswith("/")
 		or any(part in {"", ".", ".."} for part in value.split("/"))
 	):
-		raise LiteRTServerError(f"Invalid Hugging Face artifact: {artifact!r}")
+		raise LiteRTServerError(_('Invalid Hugging Face artifact: {artifact!r}').format(artifact=artifact))
 	return value
 
 
@@ -467,7 +467,7 @@ class LiteRTServerSupervisor:
 	) -> None:
 		"""Inject application-owned configuration ports before startup."""
 		if self.is_running or self.is_adopted:
-			raise LiteRTServerError("Cannot reconfigure a running LiteRT server")
+			raise LiteRTServerError(_("Cannot reconfigure a running LiteRT server"))
 		if config_provider is not None:
 			self._config_provider = config_provider
 		if endpoint_provider is not None:
@@ -585,7 +585,7 @@ class LiteRTServerSupervisor:
 		server_dir = self._server_dir()
 		python_exe = self._server_python()
 		if cancel_event is not None and cancel_event.is_set():
-			raise DownloadCancelledError("Runtime installation cancelled")
+			raise DownloadCancelledError(_("Runtime installation cancelled"))
 
 		repair = False
 		if python_exe.is_file():
@@ -614,13 +614,13 @@ class LiteRTServerSupervisor:
 		except RequestCancelled:
 			raise
 		except Exception as exc:
-			raise LiteRTServerError(f"Failed to download LiteRT-LM runtime {self._version}: {exc}") from exc
+			raise LiteRTServerError(_('Failed to download LiteRT-LM runtime {_version}: {exc}').format(_version=self._version, exc=exc)) from exc
 
 		if not python_exe.is_file():
-			raise LiteRTServerError(f"Runtime extracted but python.exe not found at {python_exe}")
+			raise LiteRTServerError(_('Runtime extracted but python.exe not found at {python_exe}').format(python_exe=python_exe))
 
 		if cancel_event is not None and cancel_event.is_set():
-			raise DownloadCancelledError("Runtime installation cancelled")
+			raise DownloadCancelledError(_("Runtime installation cancelled"))
 		self._finalize_upgrade(on_progress)
 		log.info("LiteRT runtime installed at %s", server_dir)
 		return server_dir
@@ -689,7 +689,7 @@ class LiteRTServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LiteRTServerError("Worker process is not available")
+			raise LiteRTServerError(_("Worker process is not available"))
 
 		config = self._server_config_snapshot()
 		host, port = self._effective_host_port()
@@ -763,7 +763,7 @@ class LiteRTServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LiteRTServerError("Worker process is not available")
+			raise LiteRTServerError(_("Worker process is not available"))
 
 		config = self._server_config_snapshot()
 		host, port = self._effective_host_port()
@@ -834,7 +834,7 @@ class LiteRTServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LiteRTServerError("Worker process is not available")
+			raise LiteRTServerError(_("Worker process is not available"))
 
 		cmd = {"type": "litert_adopt", "command": "litert_adopt"}
 		try:
@@ -876,7 +876,7 @@ class LiteRTServerSupervisor:
 		"""Wait until the server is running and ready."""
 		status = self.status(refresh=True)
 		if not status.is_running and not status.is_adopted:
-			raise LiteRTServerError("LiteRT server process exited unexpectedly. Check the server logs for details.")
+			raise LiteRTServerError(_("LiteRT server process exited unexpectedly. Check the server logs for details."))
 		if status.is_ready:
 			return True
 		status = self.ensure_ready(timeout=timeout, on_progress=on_progress)
@@ -1055,13 +1055,13 @@ class LiteRTServerSupervisor:
 			raise LiteRTServerError(str(exc)) from exc
 		model_path = Path(model_path)
 		if not model_path.is_file():
-			raise LiteRTServerError(f"Model file does not exist: {model_path}")
+			raise LiteRTServerError(_('Model file does not exist: {model_path}').format(model_path=model_path))
 		model_id = _validate_model_id(model_id)
 
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LiteRTServerError("Worker process is not available")
+			raise LiteRTServerError(_("Worker process is not available"))
 
 		self._report(
 			on_progress,
@@ -1101,7 +1101,7 @@ class LiteRTServerSupervisor:
 			or "\\" in repository
 			or "\x00" in repository
 		):
-			raise LiteRTServerError("A repository and explicit LiteRT-LM artifact are required")
+			raise LiteRTServerError(_("A repository and explicit LiteRT-LM artifact are required"))
 		try:
 			artifact = validate_litert_artifact(_validate_huggingface_artifact(artifact))
 		except ValueError as exc:
@@ -1111,7 +1111,7 @@ class LiteRTServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LiteRTServerError("Worker process is not available")
+			raise LiteRTServerError(_("Worker process is not available"))
 
 		self._report(on_progress, _("Importing {artifact} from Hugging Face...").format(artifact=artifact))
 		cmd = {
@@ -1139,7 +1139,7 @@ class LiteRTServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LiteRTServerError("Worker process is not available")
+			raise LiteRTServerError(_("Worker process is not available"))
 
 		log.debug("Unregistering model %s from LiteRT-LM catalog via worker", model_id)
 		cmd = {
@@ -1163,7 +1163,7 @@ class LiteRTServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LiteRTServerError("Worker process is not available")
+			raise LiteRTServerError(_("Worker process is not available"))
 
 		log.debug("Renaming model %s → %s via worker", old_id, new_id)
 		cmd = {

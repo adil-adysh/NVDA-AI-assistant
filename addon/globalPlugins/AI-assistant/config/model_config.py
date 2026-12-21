@@ -23,24 +23,16 @@ Model configuration follows the same pattern as provider configuration:
 
 from __future__ import annotations
 
-import builtins
 import json
 import os
 import tempfile
 import threading
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
+from ..core.translation import _
 from . import defaults
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 def _store_path() -> Path:

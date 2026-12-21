@@ -2,18 +2,15 @@
 """Accessible native management UI for local embedding models."""
 from __future__ import annotations
 
-import builtins
-from typing import Callable, cast
 
 import wx
 
+from ..core.translation import _
 from ..config.settings import get_embedding_model, set_embedding_model
 from ..embeddings.manager import EmbeddingModelInfo, embedding_model_service
 from ..service.error_reporter import ErrorContext, error_reporter
 from .download_progress import DownloadProgressDialog
 from .task_runner import TaskHandle, background_tasks
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", lambda text: text))
 
 
 class EmbeddingModelManagementDialog(wx.Dialog):

@@ -21,10 +21,7 @@ model manager — this dialog never touches them.
 
 from __future__ import annotations
 
-import builtins
 import math
-from collections.abc import Callable
-from typing import cast
 
 import wx
 from gui import guiHelper
@@ -33,6 +30,7 @@ from gui.guiHelper import (
 )
 from logHandler import log
 
+from ..core.translation import _
 from ..config.model_config import (
 	MODEL_CONFIG_FIELDS,
 	MODEL_FIELD_BY_ID,
@@ -47,13 +45,6 @@ from ..config.model_config import (
 )
 from ..config.settings import build_provider_config
 from .task_runner import background_tasks
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 def _base_sampling(provider_id: str) -> ModelSamplingConfig:
