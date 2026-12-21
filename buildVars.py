@@ -39,28 +39,33 @@ The add-on includes a WebView-based chat interface with streaming responses, con
 	"""
 	),
 	# version
-	addon_version="0.15.0",
+	addon_version="0.16.0",
 	# Brief changelog for this version
 	# Translators: what's new content for this add-on version to be shown in the add-on store
 	addon_changelog=_(
 		"""
+	What's new since 0.13.1
+
 	Added
 	• press NVDA+Shift+A, then O for a page outline or G to correct spelling and grammar in the focused edit box
-	• connect external MCP servers under Settings > MCP Servers and Tools, then review and approve tools before using them in chat; the NVDA MCP Bridge add-on and its companion server can expose NVDA actions
-	• set a maximum number of tool calls for each response
-	• copy chat responses as plain text or formatted Markdown with the buttons or Alt+T and Alt+K
-	• browse 21 LiteRT-LM vision-language models, see download progress, and choose one exact .litertlm file from Hugging Face
-	• create llama.cpp Hugging Face presets with exact model files, draft models, and supported runtime options
+	• connect external MCP servers under Settings > MCP Servers and Tools (including NVDA MCP Bridge), search and preview tools, bulk-approve read-only tools, and limit tool calls per response
+	• ask questions about the current page in chat with optional local embedding models (Manage Embedding Models) and automatic keyword fallback
+	• copy chat responses as plain text or Markdown with the buttons or Alt+T and Alt+K
+	• LiteRT-LM catalog now includes 21 vision-language models plus Qwen4 35B-A3B (Q2/Q3/Q4, vision, thinking, GPU/NPU), per-model backend overrides, inline download progress, and single-file Hugging Face imports
+	• llama.cpp server support (advanced) with portable Hugging Face-only presets, read-only cache picker, speculative draft models, runtime options, and router-mode switching without restarting
+	• assistant-layer phase announcements (loading, readiness, fetching), keypress feedback, Escape-to-cancel, clearer invalid-key hints, live llama.cpp state tags in M, and passive local server status in R
 
 	Changed
-	• open Manage AI Providers from Settings or directly under Tools > AI Assistant to enable providers, choose the active provider, and manage models
-	• filter model lists by enabled state and model status, and combine both filters; screen readers can read text status and use separate Enable and Disable buttons
-	• choose whether local servers start on the first request or with NVDA, and whether one-shot results are displayed or spoken
-	• upgrade LiteRT-LM from the startup notice or its explicit action in Manage AI Providers
+	• upgraded LiteRT-LM runtime to 0.21.0; upgrade notice shows installed vs available versions, Settings explains GPU/NPU backends, and model details list verified supported backends
+	• open Manage AI Providers from Settings or Tools > AI Assistant, combine Enabled state and Model status filters, and use separate Enable and Disable buttons
+	• choose whether the active local server starts with NVDA or on first request, whether one-shot results are displayed or spoken, and control chat announcements and progress messages separately
+	• Escape hides chat while requests continue; Stop response keeps partial answers; drafts and attachments stay preserved; think mode appears only for models that support it
+	• llama.cpp preset manager translates runtime status, shows server running/loaded counts, and opens faster offline
 
 	Fixed
-	• keep chat focus and content synchronized, and strip internal thinking traces from proofreading results
-	• apply llama-server executable changes on the next managed start; removing a preset stops only the add-on-owned server and preserves model files
+	• llama.cpp reports failed model loads immediately, applies executable changes on the next start, and preserves model files and external servers when removing presets
+	• LiteRT-LM applies saved settings with clean restarts, honors artifact context limits, and retries cleanup past locked or read-only files
+	• preserved chat focus/caret and view titles, stripped thinking traces from proofreading, improved page chat passage ranking, labeled MCP search/filter controls, avoided duplicate readiness announcements, and improved UI host recovery
 		"""
 	),
 	# Author(s)

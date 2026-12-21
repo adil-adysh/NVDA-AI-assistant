@@ -1,3 +1,110 @@
+v0.16.0
+========
+
+*Upgrading from 0.13.1? This release includes everything added since 0.13.1 (including 0.14.x, 0.15.0, and 0.16.0).*
+
+Added
+-----
+
+* **Page outline (`NVDA+Shift+A`, then `O`):** Get a structured outline of
+  headings, links, and interactive elements on the current page before reading
+  or asking follow-up questions in chat.
+* **Spelling and grammar correction (`NVDA+Shift+A`, then `G`):** Review
+  suggested corrections for the text in the focused edit box directly in the
+  result window.
+* **External MCP servers and tools:** Connect external MCP servers under
+  **NVDA menu → Tools → AI Assistant → Settings... → MCP Servers and Tools**,
+  including NVDA actions through the NVDA MCP Bridge add-on and its companion
+  server. Search and filter discovered tools, review descriptions and input
+  schemas, approve tools individually or bulk-approve read-only tools, and set
+  a maximum number of tool calls per response. Saved enabled servers
+  reconnect automatically when NVDA starts.
+* **Page chat with local embeddings:** Ask questions about the current page
+  directly in the chat input. Retrieved passages stay out of saved
+  conversations. Download and select local embedding models under **Manage
+  Embedding Models** in Settings for semantic matching, with automatic keyword
+  fallback when embeddings are disabled or unavailable.
+* **Quick copy in chat:** Copy any response as plain text or formatted
+  Markdown using the copy buttons or `Alt+T` and `Alt+K` in the chat window.
+* **Expanded LiteRT-LM model catalog with Qwen4:** Browse 21 community
+  LiteRT-LM vision-language models (including LFM3-VL, MiniCPM-V, and Qwen3.5
+  Vision) plus **Qwen4 35B-A3B** (Q2, Q3, and Q4 variants with 128K–1M context,
+  vision, thinking, and GPU/NPU support). Download progress is shown inline,
+  per-model backend overrides are supported, and Hugging Face imports accept an
+  exact single `.litertlm` file.
+* **llama.cpp server integration and presets (advanced):** Connect to
+  `llama-server` in router mode with configurable executable, endpoint, and
+  portable Hugging Face-only presets. Pick an exact cached file (read-only,
+  without modifying or deleting your shared Hugging Face cache), optionally add
+  a speculative draft model, and configure supported runtime options. Healthy
+  router servers switch models without restarting.
+* **Live status and loading phase announcements:**
+  * Press `NVDA+Shift+A`, then `R` to hear the active provider, model, and
+    passive local server status (`running`, `starting`, `stopped`, or
+    `failed`), plus the LiteRT-LM backend and whether a runtime upgrade is
+    available, or the current llama.cpp model state.
+  * When switching models with `NVDA+Shift+A`, then `M`, llama.cpp models show
+    their live state (`loaded`, `loading`, `unloaded`, or `failed`).
+  * Opening the model list or starting a local server announces loading,
+    readiness, and fetching phases when they take noticeable time, stays quiet
+    on fast cache hits, responds to keypresses while loading, lets you cancel
+    with `Escape`, and gives clearer hints on invalid keys during choice
+    selection.
+
+Changed
+-------
+
+* **LiteRT-LM upgraded to 0.21.0:** Upgrade from the startup notice or
+  **Upgrade LiteRT-LM Runtime** in **Manage AI Providers**. The upgrade notice
+  now shows both your installed version and the available version, and older
+  locked runtimes can be retried for cleanup from the same dialog.
+* **Clearer LiteRT-LM backend guidance:** Provider configuration now explains
+  WebGPU and NPU requirements under **Compute backend**, and the model manager
+  details pane lists each catalog model's verified **Supported backends**.
+* **Manage AI Providers and model filters:** Open provider and model management
+  from **Settings → Manage AI Providers...** or directly from **Tools → AI
+  Assistant → Manage AI Providers...**. Enable/disable providers, choose the
+  active provider, and combine **Enabled state** and **Model status** filters
+  with clear text labels and separate **Enable** and **Disable** buttons.
+* **Startup, output, and announcement controls:** Choose whether the active
+  local provider starts when NVDA starts or on the first request. Choose
+  whether one-shot results are displayed, spoken, or both. Chat status
+  announcements and automatic reading of completed answers have separate
+  settings, and **Announce progress** controls readiness and preload messages.
+* **Smarter llama.cpp preset manager:** Runtime states are translated, the
+  status line summarizes whether the server is running and how many models are
+  loaded, and offline preset listing is significantly faster.
+* **Chat workflow improvements:** Pressing `Escape` hides the chat window while
+  requests continue in the background. **Stop response** cancels generation and
+  keeps the partial answer. Drafts and attachments remain intact when switching
+  conversations, and the think-mode control appears only for models that
+  support it.
+
+Fixed
+-----
+
+* **Fail fast on failed llama.cpp loads:** Report an error immediately when a
+  llama.cpp model reports a failed load instead of waiting until timeout, and
+  keep loading/sibling-loading notices accurate.
+* **Cleaner LiteRT-LM restarts and upgrades:** Saving LiteRT-LM settings
+  restarts the server cleanly with progress announcements, honors artifact
+  context limits, and continues cleanup past read-only or locked files.
+* **Quieter, more reliable model switching:** Avoid duplicate readiness
+  messages when switching models and keep catalog refreshes from disrupting
+  the interface.
+* **Chat focus and proofreading quality:** Preserve chat input focus and caret
+  position when responses finish, keep view titles synchronized, and strip
+  internal thinking traces from spelling and grammar corrections.
+* **Page chat accuracy:** Preserve section headings and prioritize exact
+  version numbers and error codes when retrieving passages.
+* **llama.cpp configuration and recovery:** Apply changed `llama-server`
+  executable paths on the next managed start. Removing a preset stops only an
+  add-on-owned server while keeping model files, the shared Hugging Face cache,
+  and external servers untouched.
+* **Accessibility and stability:** Give MCP tool search and filter controls
+  visible labels, keep provider/model list focus usable during filtering and
+  refreshing, and recover more cleanly when the UI host encounters a failure.
+
 v0.15.0
 ========
 
