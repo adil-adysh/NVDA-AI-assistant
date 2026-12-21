@@ -908,7 +908,11 @@ def test_litert_settings_save_reconciles_only_changed_owned_runtime(
 		assert threads[0] is not main_thread
 		supervisor.status.assert_called_once_with(refresh=True)
 		if expected_applies:
-			supervisor.ensure_ready.assert_called_once_with(timeout=60.0)
+			supervisor.ensure_ready.assert_called_once()
+			args, kwargs = supervisor.ensure_ready.call_args
+			assert args == ()
+			assert kwargs["timeout"] == 60.0
+			assert callable(kwargs["on_progress"])
 		else:
 			supervisor.ensure_ready.assert_not_called()
 	finally:

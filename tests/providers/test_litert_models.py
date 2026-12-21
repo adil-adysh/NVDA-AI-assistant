@@ -80,6 +80,10 @@ class BuildImportCandidatesTests(unittest.TestCase):
 				litert_models.lookup_catalog_friendly_name(variant.friendly_name),
 				(model, variant),
 			)
+		with patch.object(litert_models, "has_gpu", return_value=True):
+			self.assertIn(model, litert_models.recommended_models())
+		with patch.object(litert_models, "has_gpu", return_value=False):
+			self.assertNotIn(model, litert_models.recommended_models())
 
 	def test_none_definition_returns_empty_list(self) -> None:
 		self.assertEqual(build_import_candidates(None), [])
