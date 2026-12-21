@@ -365,6 +365,7 @@ class BackgroundTaskRunner:
 					nonlocal announced_progress
 					from ..config.settings import is_progress_enabled
 					if not text or not is_progress_enabled():
+						log.debug("Model preload progress suppressed (provider=%s enabled=%s)", provider, is_progress_enabled())
 						return
 					announced_progress = True
 					self._queue_delivery(token, nvda_ui.message, text)
@@ -400,8 +401,18 @@ class BackgroundTaskRunner:
 							if not preparing.is_set():
 								return
 							from ..config.settings import get_one_shot_output_mode, is_progress_enabled
-							if get_one_shot_output_mode() != "display_only" and is_progress_enabled():
+							mode = get_one_shot_output_mode()
+							progress_enabled = is_progress_enabled()
+							if mode != "display_only" and progress_enabled:
+								log.debug("One-shot readiness progress announced: %s", message)
 								nvda_ui.message(message)
+							else:
+								log.debug(
+									"One-shot readiness progress suppressed (mode=%s progress_enabled=%s): %s",
+									mode,
+									progress_enabled,
+									message,
+								)
 						self._queue_delivery(token, deliver)
 					try:
 						ensure_provider_server_ready(on_progress=report_preparation)

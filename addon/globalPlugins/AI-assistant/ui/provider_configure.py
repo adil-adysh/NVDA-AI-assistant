@@ -232,6 +232,16 @@ class ProviderConfigureDialog(wx.Dialog):
 		lch.control.SetName(_("{} value").format(spec.label.rstrip(":")))
 		s_helper.addItem(lch.sizer, flag=wx.EXPAND)
 		self._lch[spec.id] = lch
+		if self._provider_id == "litert-lm" and spec.id == "backend":
+			hint = _(
+				"GPU uses WebGPU on Windows. NPU requires a hardware-specific model or SDK "
+				"(such as NVIDIA TensorRT-RTX). Some models only support specific backends."
+			)
+			lch.control.SetHelpText(hint)
+			lch.control.SetToolTip(hint)
+			help_label = wx.StaticText(self, label=hint)
+			help_label.Wrap(self.FromDIP(480))
+			s_helper.addItem(help_label)
 		if spec.secret:
 			# TRANSLATORS: Checkbox that reveals the API key in a provider Configure dialog.
 			show_cb = wx.CheckBox(self, label=_("Show API key"))

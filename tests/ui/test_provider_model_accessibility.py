@@ -227,6 +227,12 @@ def test_llama_preset_list_selects_active_preset_on_first_load(model_manager):
 		assert dialog._list.GetName() == "Model presets"
 		assert dialog._selected().model_id == "active-preset"
 		assert dialog._list.GetFocusedItem() == 0
+		assert dialog._list.GetItemText(0, 5) == "Loaded"
+		assert dialog._status.GetLabel() == "1 preset(s). Server running (1 loaded)."
+		assert module._runtime_state_label({"value": "unloaded"}) == "Unloaded"
+		assert module._runtime_state_label({"value": "loading"}) == "Loading"
+		assert module._runtime_state_label({"value": "unloaded", "failed": True}) == "Failed"
+		assert module._runtime_state_label({}) == "Unknown"
 	finally:
 		dialog.Destroy()
 		frame.Destroy()

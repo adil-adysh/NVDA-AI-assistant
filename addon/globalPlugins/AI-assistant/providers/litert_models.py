@@ -440,6 +440,62 @@ QWEN3_14B = LiteRTModelDef(
 	variants=_QWEN3_14B_VARIANTS,
 )
 
+_QWEN4_35B_A3B_VARIANTS: tuple[ModelVariant, ...] = (
+	ModelVariant(
+		"q2",
+		"qwen4-35b-a3b-q2",
+		"qwen4-35b-a3b-q2.litertlm",
+		_("Q2 compact (20.5 GiB)"),
+		"gpu",
+		"~20.5 GB",
+		_("~2.4 bpw, 128K default / 1M max context; fits 16 GB RAM or 16 GB RTX GPUs. Requires LiteRT-LM 0.21.0+."),
+		vision=True,
+		thinking=True,
+		backends=("gpu", "npu"),
+	),
+	ModelVariant(
+		"q3",
+		"qwen4-35b-a3b-q3",
+		"qwen4-35b-a3b-q3.litertlm",
+		_("Q3 balanced (24.9 GiB)"),
+		"gpu",
+		"~24.9 GB",
+		_("~3.4 bpw, 256K default / 1M max context; best for 24 GB RAM or 24 GB RTX laptops. Requires LiteRT-LM 0.21.0+."),
+		vision=True,
+		thinking=True,
+		backends=("gpu", "npu"),
+	),
+	ModelVariant(
+		"q4",
+		"qwen4-35b-a3b-q4",
+		"qwen4-35b-a3b.litertlm",
+		_("Q4 standard (27.4 GiB)"),
+		"gpu",
+		"~27.4 GB",
+		_("~4.1 bpw, 256K default / 1M max context; best for 32 GB+ RAM or 24 GB RTX GPUs. Requires LiteRT-LM 0.21.0+."),
+		vision=True,
+		thinking=True,
+		backends=("gpu", "npu"),
+	),
+)
+
+QWEN4_35B_A3B = LiteRTModelDef(
+	model_id="litert-community/Qwen4-35B-A3B",
+	friendly_name="qwen4-35b-a3b",
+	filename="qwen4-35b-a3b-q2.litertlm",
+	display_name="Qwen4 35B-A3B",
+	description="Qwen4 35B-A3B MoE — 768px vision, thinking, tool calling, 128K–1M context, Apache 2.0. Requires LiteRT-LM 0.21.0+ (GPU / NVIDIA TensorRT-RTX NPU).",
+	size_hint_human="~20.5 GB",
+	gated=False,
+	vision=True,
+	thinking=True,
+	priority=100,
+	license_="apache-2.0",
+	preferred_backend="gpu",
+	backends=("gpu", "npu"),
+	variants=_QWEN4_35B_A3B_VARIANTS,
+)
+
 # ── Vision-language community models ────────────────────────────────
 # Primary artifacts and backend-specific alternatives verified against the
 # Hugging Face repository listings (2026-11-25). Keep filenames exact: LiteRT-LM
@@ -606,6 +662,7 @@ ALL_MODELS: tuple[LiteRTModelDef, ...] = (
 	QWEN3_4B,
 	QWEN3_8B,
 	QWEN3_14B,
+	QWEN4_35B_A3B,
 ) + VISION_COMMUNITY_MODELS
 
 # CPU-only models — GPU models excluded for size/compatibility.

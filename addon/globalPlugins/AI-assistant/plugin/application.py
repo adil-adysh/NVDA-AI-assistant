@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 import threading
+import time
 from threading import Event, Timer
 from collections.abc import Callable
 from typing import Any, cast
@@ -68,6 +69,44 @@ _ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 _MODEL_LIST_LOADING_DELAY_SECONDS = 0.4
+
+
+def _translate_llama_model_state(status: object) -> str:
+	if not isinstance(status, dict):
+		return ""
+	if status.get("failed") or status.get("value") == "failed":
+		# TRANSLATORS: Runtime status label for a llama.cpp model that failed to load.
+		return _("failed")
+	value = str(status.get("value") or "").strip().lower()
+	return {
+		# TRANSLATORS: Runtime status label for a loaded llama.cpp model.
+		"loaded": _("loaded"),
+		# TRANSLATORS: Runtime status label for a llama.cpp model currently loading.
+		"loading": _("loading"),
+		# TRANSLATORS: Runtime status label for an unloaded llama.cpp model.
+		"unloaded": _("unloaded"),
+	}.get(value, "")
+
+
+def _extract_llama_model_state(items: Any, model_id: str) -> str:
+	for item in items:
+		if not isinstance(item, dict):
+			continue
+		if str(item.get("id") or "").strip() == model_id:
+			return _translate_llama_model_state(item.get("status"))
+	return ""
+
+
+def _format_model_choice_label(provider_id: str, model: Any) -> str:
+	label = model.display_name or model.id
+	if provider_id != "llama-cpp-server":
+		return label
+	raw = getattr(model, "raw", None)
+	state = _translate_llama_model_state(raw.get("status") if isinstance(raw, dict) else None)
+	if not state:
+		return label
+	# TRANSLATORS: Model selector entry with its current runtime state.
+	return _("{model} ({state})").format(model=label, state=state)
 
 
 class AIAssistantApplication:
@@ -305,10 +344,16 @@ class AIAssistantApplication:
 					if message and restarting.is_set() and can_announce():
 						nvda_ui.queue(deliver_progress, message)
 
+				restart_started = time.monotonic()
+				log.info("Restarting LiteRT-LM server to apply saved settings")
 				try:
 					supervisor.ensure_ready(timeout=60.0, on_progress=report_progress)
 				finally:
 					restarting.clear()
+				log.info(
+					"LiteRT-LM settings restart completed (elapsed_ms=%d)",
+					int((time.monotonic() - restart_started) * 1000),
+				)
 				if can_announce():
 					# TRANSLATORS: Spoken after saving LiteRT-LM settings finishes restarting the server.
 					nvda_ui.queue(deliver_progress, _("LiteRT-LM server restarted."))
@@ -528,9 +573,65 @@ class AIAssistantApplication:
 		state = get_provider_state()
 		model = (state.model_name or "").strip() or _("Not selected")
 		# TRANSLATORS: Spoken status of the configured AI provider and model.
-		nvda_ui.message(_("Provider: {provider}. Model: {model}.").format(
+		parts = [_("Provider: {provider}. Model: {model}.").format(
 			provider=get_provider_display_name(state.provider), model=model,
-		))
+		)]
+		status_note = self._passive_local_status_message(state.provider, (state.model_name or "").strip())
+		if status_note:
+			parts.append(status_note)
+		nvda_ui.message(" ".join(parts))
+
+	@staticmethod
+	def _passive_local_status_message(provider_id: str, model_id: str) -> str:
+		if provider_id not in {"litert-lm", "llama-cpp-server"}:
+			return ""
+		try:
+			if provider_id == "litert-lm":
+				from ..providers.runtime.server import get_litert_supervisor
+				supervisor = get_litert_supervisor()
+				status = supervisor.status()
+				models = ()
+				config = get_active_provider_config()
+				litert_backend = str(getattr(config, "litert_backend", "") or "").strip().upper()
+				litert_upgrade = bool(getattr(supervisor, "upgrade_available", False))
+			else:
+				from ..providers.llama_manager import LlamaCppModelManager
+				from ..providers.runtime.llama_server import default_llama_server_executable, get_llama_supervisor
+				config = get_active_provider_config()
+				host, port = LlamaCppModelManager._server_address(config)
+				executable = str(getattr(config, "server_executable", "") or "").strip() or default_llama_server_executable()
+				supervisor = get_llama_supervisor(executable=executable, host=host, port=port)
+				status = supervisor.status()
+				models = supervisor.cached_models()
+				litert_backend = ""
+				litert_upgrade = False
+		except Exception:
+			return ""
+		state = str(getattr(status, "state", "") or "")
+		is_active = bool(getattr(status, "is_running", False) or getattr(status, "is_adopted", False))
+		if is_active and bool(getattr(status, "is_ready", False)):
+			message = _("Server: running.")
+		elif state in {"starting", "restarting"}:
+			message = _("Server: starting.")
+		elif state == "failed":
+			message = _("Server: failed.")
+		else:
+			message = _("Server: stopped.")
+		if provider_id == "litert-lm":
+			if litert_backend:
+				message = f"{message} {_('Backend: {backend}.').format(backend=litert_backend)}"
+			if litert_upgrade:
+				message = f"{message} {_('Runtime upgrade available.')}"
+		if provider_id == "llama-cpp-server" and is_active and model_id:
+			raw_items = models or tuple(
+				getattr(item, "raw", None)
+				for item in model_catalog_cache.get_models_or_empty(provider_id)
+				if getattr(item, "id", "") == model_id and isinstance(getattr(item, "raw", None), dict)
+			)
+			model_state = _extract_llama_model_state(raw_items, model_id)
+			if model_state:
+				message = f"{message} {_('Model state: {state}.').format(state=model_state)}"
+		return message
 
 	def show_last_result(self) -> None:
 		ui_adapter.show_last_result()
@@ -615,10 +716,11 @@ class AIAssistantApplication:
 				layer.finish()
 			else:
 				layer.show_choices(token, provider_id,
-					[Choice(model.id, model.display_name or model.id) for model in models],
+					[Choice(model.id, _format_model_choice_label(provider_id, model)) for model in models],
 					lambda model_id: self._select_model_by_id(model_id) if current() else None)
 
 		def fetch() -> None:
+			fetch_started = time.monotonic()
 			fetching.set()
 			loading_timer = Timer(_MODEL_LIST_LOADING_DELAY_SECONDS, announce_if_slow)
 			loading_timer.daemon = True
@@ -642,6 +744,14 @@ class AIAssistantApplication:
 			finally:
 				fetching.clear()
 				loading_timer.cancel()
+			log.debug(
+				"ModelListFetch completed (provider=%s count=%d elapsed_ms=%d readiness_announced=%s error=%s)",
+				provider_id,
+				len(models or ()),
+				int((time.monotonic() - fetch_started) * 1000),
+				readiness_announced.is_set(),
+				type(error).__name__ if error is not None else None,
+			)
 			if error is not None:
 				nvda_ui.call(deliver, error=error)
 			else:

@@ -486,6 +486,28 @@ class LiteRTServerSupervisor:
 		return self._server_python().is_file()
 
 	@property
+	def target_version(self) -> str:
+		"""Target LiteRT-LM runtime version managed by this add-on."""
+		return self._version
+
+	@property
+	def installed_previous_version(self) -> str | None:
+		"""Return the newest older installed runtime version on disk, if any."""
+		from ...core.runtime_upgrade import _previous_packages
+
+		root = self._server_dir().parent
+		candidates: list[tuple[tuple[int, ...], str]] = []
+		for obsolete, candidate, retired in _previous_packages(root, self._version):
+			if retired or candidate.name != obsolete:
+				continue
+			if not (candidate / "Scripts" / "python.exe").is_file() and not (candidate / "python.exe").is_file():
+				continue
+			candidates.append((tuple(map(int, obsolete.split("."))), obsolete))
+		if not candidates:
+			return None
+		return max(candidates)[1]
+
+	@property
 	def upgrade_available(self) -> bool:
 		"""True when an older add-on-managed LiteRT runtime can be upgraded."""
 		if self.is_installed:

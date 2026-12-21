@@ -321,6 +321,7 @@ class LlamaServerSupervisor:
 			context=context,
 		)
 		log.debug("Checking llama-server readiness for %s", model_id or model)
+		started_at = time.monotonic()
 
 		native = self._get_native()
 		if native is not None:
@@ -336,6 +337,14 @@ class LlamaServerSupervisor:
 				), on_progress, native.status)
 				with self._models_cache_lock:
 					self._models_cache = None
+				log.info(
+					"llama-server ready at %s (model=%s state=%s adopted=%s elapsed_ms=%d)",
+					self.base_url,
+					model_id or model,
+					getattr(status, "state", "unknown"),
+					bool(getattr(status, "is_adopted", False)),
+					int((time.monotonic() - started_at) * 1000),
+				)
 				return status
 			except RequestCancelled:
 				raise
@@ -370,7 +379,16 @@ class LlamaServerSupervisor:
 
 		with self._models_cache_lock:
 			self._models_cache = None
-		return _status_dict_to_namespace(resp.get("status", {}))
+		status = _status_dict_to_namespace(resp.get("status", {}))
+		log.info(
+			"llama-server ready at %s (model=%s state=%s adopted=%s elapsed_ms=%d)",
+			self.base_url,
+			model_id or model,
+			getattr(status, "state", "unknown"),
+			bool(getattr(status, "is_adopted", False)),
+			int((time.monotonic() - started_at) * 1000),
+		)
+		return status
 
 	@runtime_launch("llama-cpp-server")
 	def restart(
@@ -403,6 +421,8 @@ class LlamaServerSupervisor:
 		)
 		if on_progress:
 			on_progress(_("Restarting llama-server for {model}...").format(model=model_id or model))
+		log.info("Restarting llama-server at %s (model=%s)", self.base_url, model_id or model)
+		started_at = time.monotonic()
 
 		native = self._get_native()
 		if native is not None:
@@ -450,7 +470,15 @@ class LlamaServerSupervisor:
 
 		with self._models_cache_lock:
 			self._models_cache = None
-		return _status_dict_to_namespace(resp.get("status", {}))
+		status = _status_dict_to_namespace(resp.get("status", {}))
+		log.info(
+			"llama-server restarted at %s (model=%s state=%s elapsed_ms=%d)",
+			self.base_url,
+			model_id or model,
+			getattr(status, "state", "unknown"),
+			int((time.monotonic() - started_at) * 1000),
+		)
+		return status
 
 	@runtime_launch("llama-cpp-server")
 	def start(
@@ -523,18 +551,27 @@ class LlamaServerSupervisor:
 			started_at = time.monotonic()
 			deadline = started_at + timeout
 			delayed_reported = False
+			log.debug("Waiting for llama-server health at %s (timeout=%.1fs)", self.base_url, timeout)
 			while time.monotonic() < deadline:
 				time.sleep(POLL_INTERVAL)
-				if on_progress is not None and not delayed_reported and time.monotonic() - started_at >= 10.0:
+				if not delayed_reported and time.monotonic() - started_at >= 10.0:
 					delayed_reported = True
-					message = render_readiness_stage("delayed")
-					if message:
-						on_progress(message)
+					log.debug("llama-server still not healthy after 10s at %s", self.base_url)
+					if on_progress is not None:
+						message = render_readiness_stage("delayed")
+						if message:
+							on_progress(message)
 				status = self.status(refresh=True)
 				if not status.is_running and not status.is_adopted:
 					raise LlamaServerError("llama-server exited before becoming ready")
 				if self.is_healthy():
+					log.info(
+						"llama-server became healthy at %s (elapsed_ms=%d)",
+						self.base_url,
+						int((time.monotonic() - started_at) * 1000),
+					)
 					return True
+			log.warning("Timed out waiting for llama-server health at %s (timeout=%.1fs)", self.base_url, timeout)
 			self.stop()
 			return False
 		return True
@@ -558,9 +595,11 @@ class LlamaServerSupervisor:
 				if exc.code == 404:
 					continue
 				error = str(exc)
+				log.debug("llama-server list_models HTTP error on %s: %s", path, error)
 				break
 			except (OSError, urllib.error.URLError, json.JSONDecodeError, UnicodeError) as exc:
 				error = str(exc)
+				log.debug("llama-server list_models error on %s: %s", path, error)
 				break
 			items = payload.get("data") if isinstance(payload, dict) else None
 			if isinstance(items, list) and all(isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip() for item in items):
@@ -571,6 +610,11 @@ class LlamaServerSupervisor:
 				return models
 		with self._models_cache_lock:
 			self.models_error = error
+			return self._models_cache or ()
+
+	def cached_models(self) -> tuple[dict[str, object], ...]:
+		"""Return the last-known model catalog without performing I/O."""
+		with self._models_cache_lock:
 			return self._models_cache or ()
 
 	def stop(self, *, strict: bool = False) -> None:
@@ -602,6 +646,7 @@ class LlamaServerSupervisor:
 						raise
 		with self._models_cache_lock:
 			self._models_cache = None
+		log.info("llama-server stop completed for %s", self.base_url)
 
 	def close(self) -> None:
 		self.stop()

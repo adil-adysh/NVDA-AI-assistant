@@ -56,6 +56,31 @@ class BuildImportCandidatesTests(unittest.TestCase):
 				(model, None),
 			)
 
+	def test_qwen4_catalog_entry_matches_verified_artifacts(self) -> None:
+		model = litert_models.QWEN4_35B_A3B
+		self.assertIn(model, litert_models.ALL_MODELS)
+		self.assertEqual(model.model_id, "litert-community/Qwen4-35B-A3B")
+		self.assertEqual(model.license_, "apache-2.0")
+		self.assertFalse(model.gated)
+		self.assertTrue(model.vision)
+		self.assertTrue(model.thinking)
+		self.assertEqual(model.preferred_backend, "gpu")
+		self.assertEqual(model.backends, ("gpu", "npu"))
+		self.assertEqual(
+			[(variant.variant_id, variant.friendly_name, variant.filename) for variant in model.variants],
+			[
+				("q2", "qwen4-35b-a3b-q2", "qwen4-35b-a3b-q2.litertlm"),
+				("q3", "qwen4-35b-a3b-q3", "qwen4-35b-a3b-q3.litertlm"),
+				("q4", "qwen4-35b-a3b-q4", "qwen4-35b-a3b.litertlm"),
+			],
+		)
+		for variant in model.variants:
+			self.assertEqual(variant.backends, ("gpu", "npu"))
+			self.assertEqual(
+				litert_models.lookup_catalog_friendly_name(variant.friendly_name),
+				(model, variant),
+			)
+
 	def test_none_definition_returns_empty_list(self) -> None:
 		self.assertEqual(build_import_candidates(None), [])
 		self.assertEqual(_build_import_candidates(None), [])

@@ -878,6 +878,15 @@ class OpenAICompatProvider(LLMProvider):
 		sampling = self._resolve_sampling(model)
 		payload_messages = [self._convert_message(msg) for msg in messages]
 		tool_defs = self._build_tool_definitions(tools)
+		streaming = stream_handler is not None
+		started_at = time.monotonic()
+		log.debug(
+			"OpenAICompat request started (provider=%s model=%s stream=%s timeout=%.1fs)",
+			self._provider_id,
+			model,
+			streaming,
+			self._config.timeout_seconds,
+		)
 
 		try:
 			if stream_handler is not None:
@@ -887,6 +896,14 @@ class OpenAICompatProvider(LLMProvider):
 					stream_handler,
 					tools=tool_defs,
 					chat=True,
+				)
+				log.debug(
+					"OpenAICompat request completed (provider=%s model=%s stream=True elapsed_ms=%d chars=%d tool_calls=%d)",
+					self._provider_id,
+					model,
+					int((time.monotonic() - started_at) * 1000),
+					len(text),
+					len(tool_calls or ()),
 				)
 				return LLMResponse(
 					text=text,
@@ -910,13 +927,36 @@ class OpenAICompatProvider(LLMProvider):
 				extra_body=self._request_extra_body(model, max_tokens=sampling.max_tokens),
 			)
 		except ContextOverflowError:
+			log.warning(
+				"OpenAICompat request overflowed context (provider=%s model=%s elapsed_ms=%d)",
+				self._provider_id,
+				model,
+				int((time.monotonic() - started_at) * 1000),
+			)
 			raise
 		except Exception as exc:
+			log.warning(
+				"OpenAICompat request failed (provider=%s model=%s stream=%s elapsed_ms=%d error_type=%s): %s",
+				self._provider_id,
+				model,
+				streaming,
+				int((time.monotonic() - started_at) * 1000),
+				type(exc).__name__,
+				exc,
+			)
 			raise LLMProviderError(str(exc)) from exc
 
 		choice = self._parse_choice(response)
 		tool_calls = self._extract_tool_calls(choice)
 		text = choice.get("content") or ""
+		log.debug(
+			"OpenAICompat request completed (provider=%s model=%s stream=False elapsed_ms=%d chars=%d tool_calls=%d)",
+			self._provider_id,
+			model,
+			int((time.monotonic() - started_at) * 1000),
+			len(text),
+			len(tool_calls or ()),
+		)
 		return LLMResponse(
 			text=text,
 			model=model,
@@ -1018,8 +1058,10 @@ class OpenAICompatProvider(LLMProvider):
 		chunks: list[dict[str, Any]] = []
 		streamed_tool_calls: dict[int, dict[str, Any]] = {}
 		reported_chars = 0
-		last_callback_at = time.monotonic()
+		stream_started_at = time.monotonic()
+		last_callback_at = stream_started_at
 		last_yield_at = last_callback_at
+		first_chunk_logged = False
 
 		sampling = self._resolve_sampling(model)
 		try:
@@ -1035,6 +1077,14 @@ class OpenAICompatProvider(LLMProvider):
 				repeat_penalty=None if self._is_litert_backend() else sampling.repeat_penalty,
 				extra_body=self._request_extra_body(model, max_tokens=sampling.max_tokens),
 			):
+				if not first_chunk_logged:
+					first_chunk_logged = True
+					log.debug(
+						"OpenAICompat stream first chunk (provider=%s model=%s first_chunk_ms=%d)",
+						self._provider_id,
+						model,
+						int((time.monotonic() - stream_started_at) * 1000),
+					)
 				chunks.append(chunk)
 
 				# SSE error chunk (e.g. litert-lm sends

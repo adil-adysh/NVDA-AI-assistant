@@ -88,7 +88,7 @@ class LlamaServerTests(unittest.TestCase):
 	def test_wait_until_ready_reports_delayed_progress(self) -> None:
 		supervisor = MODULE.LlamaServerSupervisor()
 		status = Mock(is_running=True, is_adopted=False)
-		monotonic_values = iter([0.0, 10.5, 10.5])
+		monotonic_values = iter([0.0, 10.5, 10.5, 10.5])
 		healthy_values = iter([False, True])
 		messages = []
 		with (

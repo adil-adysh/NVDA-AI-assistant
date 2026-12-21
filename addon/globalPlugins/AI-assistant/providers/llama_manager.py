@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 import urllib.parse
 from dataclasses import replace
 from functools import wraps
@@ -263,11 +264,14 @@ class LlamaCppModelManager(ModelManagerProvider):
 		with cancellation_event_scope(cancel_event), self._lock:
 			if self._catalog.find_exact(model_id) is None:
 				raise ValueError(_("Unload is available only for a registered managed preset."))
+			started_at = time.monotonic()
+			log.info("Unloading llama.cpp model %s", model_id)
 			response = self._worker_command("llama_unload_model", model_id=model_id,
 				timeout_seconds=30, report_readiness_progress=on_progress is not None,
 				**({"on_progress": on_progress} if on_progress else {}))
 			if (response.get("result") or {}).get("state") != "unloaded":
 				raise LLMProviderError(_("The model did not finish unloading."))
+			log.info("Unloaded llama.cpp model %s (elapsed_ms=%d)", model_id, int((time.monotonic() - started_at) * 1000))
 			self._invalidate_caches()
 
 	@coordinated("load")
@@ -276,6 +280,8 @@ class LlamaCppModelManager(ModelManagerProvider):
 			record = self._catalog.find_exact(model_id)
 			if record is None:
 				raise ValueError(_("This preset is no longer registered."))
+			started_at = time.monotonic()
+			log.info("Preparing llama.cpp model %s", model_id)
 			self.ensure_running(record, on_progress=on_progress, cancel_event=cancel_event)
 			check_cancelled()
 			response = self._worker_command("llama_prepare_model", model_id=model_id,
@@ -283,6 +289,7 @@ class LlamaCppModelManager(ModelManagerProvider):
 				**({"on_progress": on_progress} if on_progress else {}))
 			if response.get("state") != "loaded":
 				raise LLMProviderError(_("The model did not finish loading."))
+			log.info("Prepared llama.cpp model %s (elapsed_ms=%d)", model_id, int((time.monotonic() - started_at) * 1000))
 			self._invalidate_caches()
 
 	@coordinated("load")
@@ -318,6 +325,7 @@ class LlamaCppModelManager(ModelManagerProvider):
 				}
 				for item in self._catalog.export_records(default_context=default_context)
 			]
+			configure_started = time.monotonic()
 			response = worker_client.send_command({
 				"type": "llama_configure_preset",
 				"command": "llama_configure_preset",
@@ -326,10 +334,17 @@ class LlamaCppModelManager(ModelManagerProvider):
 				"preset_path": str(preset_path),
 				"executable": self._supervisor.executable,
 			}, timeout=10.0)
+			log.debug(
+				"llama_configure_preset completed for %s (elapsed_ms=%d success=%s)",
+				record.model_id,
+				int((time.monotonic() - configure_started) * 1000),
+				response.get("success", response.get("type") != "error"),
+			)
 			if response.get("type") == "error" or response.get("success") is False:
 				raise LlamaServerError(response.get("error_message") or _("Could not configure the llama.cpp preset."))
 		if self._supervisor.is_running and not self._supervisor.matches_startup_configuration(
 			record.server_model, model_id=record.model_id, models_preset=preset_path, context=context):
+			log.info("Stopping llama-server due to configuration mismatch (model=%s)", record.model_id)
 			if on_progress:
 				on_progress(_("Stopping previous llama.cpp server…"))
 			self._supervisor.stop()
@@ -337,6 +352,7 @@ class LlamaCppModelManager(ModelManagerProvider):
 			items = self._supervisor.list_models(refresh=True)
 			if not any(record.matches_server_id(str(item.get("id", ""))) for item in items):
 				raise LLMProviderError(_("A llama-server is already running with a different preset. Stop it before switching models."))
+			log.info("Adopting existing llama-server for preset %s", record.model_id)
 			self._supervisor.adopt(record.model_id)
 			self._report_model_load_state(record, items, on_progress)
 			return
@@ -345,10 +361,12 @@ class LlamaCppModelManager(ModelManagerProvider):
 				items = self._supervisor.list_models(refresh=True)
 				if any(record.matches_server_id(str(item.get("id", ""))) for item in items):
 					if not self._supervisor.is_running:
+						log.info("Adopting healthy llama-server for preset %s", record.model_id)
 						self._supervisor.adopt(record.model_id)
 					self._report_model_load_state(record, items, on_progress)
 					return
 				raise LLMProviderError(_("llama-server does not expose preset {model_id}").format(model_id=record.model_id))
+			log.info("Stopping unhealthy llama-server before restart (model=%s)", record.model_id)
 			if on_progress:
 				on_progress(_("Stopping previous llama.cpp server…"))
 			self._supervisor.stop()
@@ -359,22 +377,27 @@ class LlamaCppModelManager(ModelManagerProvider):
 
 	@staticmethod
 	def _report_model_load_state(record: LlamaModelRecord, items: Any, on_progress: Any) -> None:
-		if on_progress is None:
-			return
 		target = next((item for item in items if record.matches_server_id(str(item.get("id", "")))), None)
 		target_status = target.get("status") if isinstance(target, dict) else None
 		target_state = target_status.get("value") if isinstance(target_status, dict) else None
+		if isinstance(target_status, dict) and (target_status.get("failed") or target_state == "failed"):
+			log.warning("llama.cpp preset %s is in failed state (status=%s)", record.model_id, target_state)
+			raise LLMProviderError(_("The selected llama.cpp model failed to load. Check runtime options or choose another model."))
+		other_loading_ids = [
+			str(item.get("id", ""))
+			for item in items
+			if isinstance(item.get("status"), dict)
+			and item["status"].get("value") == "loading"
+			and not record.matches_server_id(str(item.get("id", "")))
+		]
 		if target_state == "loading":
-			on_progress(render_readiness_stage("loading_model"))
+			log.info("llama.cpp preset %s is currently loading", record.model_id)
+			if on_progress is not None:
+				on_progress(render_readiness_stage("loading_model"))
 			return
-		if target_state == "unloaded":
-			other_loading = any(
-				isinstance(item.get("status"), dict)
-				and item["status"].get("value") == "loading"
-				and not record.matches_server_id(str(item.get("id", "")))
-				for item in items
-			)
-			if other_loading:
+		if target_state == "unloaded" and other_loading_ids:
+			log.info("llama.cpp preset %s is waiting while other model(s) load: %s", record.model_id, ", ".join(other_loading_ids))
+			if on_progress is not None:
 				on_progress(_("Waiting for another llama.cpp model to finish loading…"))
 
 	def _stop_owned_router(self) -> None:

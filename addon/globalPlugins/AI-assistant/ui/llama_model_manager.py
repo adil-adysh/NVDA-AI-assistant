@@ -8,6 +8,21 @@ from .llama_preset_dialog import LlamaPresetDialog
 from .task_runner import background_tasks
 
 
+def _runtime_state_label(status: object) -> str:
+	if not isinstance(status, dict):
+		return _("Unknown")
+	if status.get("failed") or status.get("value") == "failed":
+		return _("Failed")
+	value = str(status.get("value") or "").strip().lower()
+	return {
+		"loaded": _("Loaded"),
+		"loading": _("Loading"),
+		"unloaded": _("Unloaded"),
+		"unknown": _("Unknown"),
+		"": _("Unknown"),
+	}.get(value, value)
+
+
 class LlamaModelsDialog(wx.Dialog):
 	def __init__(self, parent, provider):
 		super().__init__(parent, title=_("llama.cpp presets (advanced)"),
@@ -135,17 +150,26 @@ class LlamaModelsDialog(wx.Dialog):
 					self._list.SetItem(index, 3, _("Cached") if record.draft_file else _("Manual"))
 				self._list.SetItem(index, 4, _("Yes") if record.model_id == active else "")
 				status = statuses.get(record.model_id) or {}
-				value = status.get("value", "unknown") if isinstance(status, dict) else "unknown"
-				if isinstance(status, dict) and status.get("failed"):
-					value = _("Failed")
-				self._list.SetItem(index, 5, str(value))
+				self._list.SetItem(index, 5, _runtime_state_label(status))
 				if index == target:
 					self._list.Select(index)
 					if restore_row_focus:
 						self._list.Focus(index)
 			count = len(self._records)
-			self._status.SetLabel(_("{count} preset(s).").format(count=count) if count else
-				_("No presets yet. Add a Hugging Face repository to create one."))
+			if not count:
+				self._status.SetLabel(_("No presets yet. Add a Hugging Face repository to create one."))
+			elif statuses:
+				loaded = sum(
+					1 for record in self._records
+					if isinstance(statuses.get(record.model_id), dict)
+					and statuses[record.model_id].get("value") == "loaded"
+				)
+				if loaded:
+					self._status.SetLabel(_("{count} preset(s). Server running ({loaded} loaded).").format(count=count, loaded=loaded))
+				else:
+					self._status.SetLabel(_("{count} preset(s). Server running.").format(count=count))
+			else:
+				self._status.SetLabel(_("{count} preset(s). Server stopped.").format(count=count))
 			self._selection_changed()
 		def failed(error):
 			error_reporter.report(error, ErrorContext(operation="list llama.cpp presets", provider=self._provider.provider_id, origin="model manager"),

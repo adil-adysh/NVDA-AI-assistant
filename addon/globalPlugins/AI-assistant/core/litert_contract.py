@@ -6,7 +6,7 @@ import re
 
 from .translation import _
 
-DEFAULT_LITERT_VERSION = "0.19.1"
+DEFAULT_LITERT_VERSION = "0.21.0"
 _SHARD = re.compile(r"(?:-\d+-of-\d+|[._-]part\d+)", re.IGNORECASE)
 
 

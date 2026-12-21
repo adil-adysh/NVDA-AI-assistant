@@ -132,6 +132,12 @@ class LlamaCppServerProviderTests(unittest.TestCase):
 				"Waiting for another llama.cpp model to finish loading…",
 			],
 		)
+		with self.assertRaisesRegex(LLMProviderError, "failed to load"):
+			self.provider._llama_manager._report_model_load_state(
+				record,
+				[{"id": "qwen-preset", "status": {"value": "failed", "failed": True}}],
+				None,
+			)
 
 	def test_supports_image_description(self) -> None:
 		with patch.object(self.provider, "get_model_info") as mock_info:

@@ -43,20 +43,35 @@ def _current_addon_version() -> str:
 class LiteRTUpgradeNotice(wx.Dialog):
 	"""Nonmodal startup notice with direct upgrade and dismissal actions."""
 
-	def __init__(self, parent: wx.Window, *, cleanup_pending: bool, version: str) -> None:
+	def __init__(
+		self,
+		parent: wx.Window,
+		*,
+		cleanup_pending: bool,
+		version: str,
+		installed_version: str | None = None,
+		target_version: str = "",
+	) -> None:
 		title = _("LiteRT-LM Runtime Cleanup") if cleanup_pending else _("LiteRT-LM Runtime Upgrade Available")
 		super().__init__(parent, title=title, style=wx.DEFAULT_DIALOG_STYLE)
 		self._version = version
 		self._cleanup_pending = cleanup_pending
 
-		message = (
-			_(
+		if cleanup_pending:
+			message = _(
 				"The LiteRT-LM runtime upgrade is installed, but cleanup of the previous runtime is still pending. "
 				"Retry cleanup now, or choose Later."
 			)
-			if cleanup_pending
-			else _("A newer LiteRT-LM runtime is available. Upgrade it now, or choose Later.")
-		)
+		elif installed_version and target_version:
+			message = _(
+				"LiteRT-LM {target} is available (installed: {current}). Upgrade it now, or choose Later."
+			).format(target=target_version, current=installed_version)
+		elif target_version:
+			message = _(
+				"LiteRT-LM {target} is available. Upgrade it now, or choose Later."
+			).format(target=target_version)
+		else:
+			message = _("A newer LiteRT-LM runtime is available. Upgrade it now, or choose Later.")
 		sizer = wx.BoxSizer(wx.VERTICAL)
 		sizer.Add(wx.StaticText(self, label=message), flag=wx.ALL | wx.EXPAND, border=12)
 
@@ -126,7 +141,24 @@ def show_litert_upgrade_notice(*, cleanup_pending: bool = False) -> None:
 			return
 		_active_notice = None
 
-	dialog = LiteRTUpgradeNotice(gui.mainFrame, cleanup_pending=cleanup_pending, version=version)
+	installed_version: str | None = None
+	target_version = ""
+	if not cleanup_pending:
+		try:
+			from ..providers.runtime.server import get_litert_supervisor
+			supervisor = get_litert_supervisor()
+			installed_version = getattr(supervisor, "installed_previous_version", None)
+			target_version = str(getattr(supervisor, "target_version", "") or "")
+		except Exception:
+			pass
+
+	dialog = LiteRTUpgradeNotice(
+		gui.mainFrame,
+		cleanup_pending=cleanup_pending,
+		version=version,
+		installed_version=installed_version,
+		target_version=target_version,
+	)
 	_active_notice = dialog
 	dialog.Show()
 	dialog.Raise()

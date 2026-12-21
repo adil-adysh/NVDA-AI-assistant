@@ -91,3 +91,8 @@ def test_close_requests_inline_cancellation_without_closing_parent(module):
     assert close.GetVeto()
     dialog.EndModal.assert_not_called()
     assert not dialog._is_destroyed
+
+
+def test_litert_backends_label_formats_verified_backends(module):
+    assert module._litert_backends_label("qwen4-35b-a3b-q2") == "GPU, NPU"
+    assert module._litert_backends_label("nonexistent-model") == ""

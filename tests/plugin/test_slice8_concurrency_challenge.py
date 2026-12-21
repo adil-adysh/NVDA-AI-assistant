@@ -809,6 +809,66 @@ def test_model_selector_delayed_loading_announcement(monkeypatch):
 	assert announcements == ["Loading models for OpenAI…", "1: GPT"]
 
 
+def test_model_selector_includes_llama_runtime_state_labels(monkeypatch):
+	from tests.support import load_addon_module
+	ui_boundary = types.ModuleType("selector_llama_state_tests.ui.nvda_ui")
+	ui_boundary.message = lambda _message: None
+	ui_boundary.queue = lambda callback, *args: callback(*args)
+	register_package("selector_llama_state_tests.ui", ADDON_ROOT / "ui")
+	monkeypatch.setitem(sys.modules, ui_boundary.__name__, ui_boundary)
+	layer_module = load_addon_module("plugin.layer_mode", namespace="selector_llama_state_tests")
+	announcements = []
+	callbacks = []
+	workers = []
+	monkeypatch.setattr(layer_module.nvda_ui, "message", announcements.append)
+	monkeypatch.setattr(app_mod.nvda_ui, "message", announcements.append)
+	monkeypatch.setattr(app_mod.nvda_ui, "queue", lambda callback, *args: callback(*args))
+	monkeypatch.setattr(app_mod.nvda_ui, "call", lambda callback, **kwargs: callbacks.append(lambda: callback(**kwargs)))
+	monkeypatch.setattr(app_mod, "get_provider", lambda: "llama-cpp-server")
+	monkeypatch.setattr(app_mod, "get_provider_display_name", lambda _provider: "llama.cpp (advanced)")
+	monkeypatch.setattr(app_mod, "provider_control_service", types.SimpleNamespace(
+		refresh_models=lambda _p: None,
+		list_enabled_models=lambda _p: [
+			types.SimpleNamespace(id="lfm3", display_name="lfm3", raw={"status": {"value": "loaded"}}),
+			types.SimpleNamespace(id="nemotron", display_name="Nemotron", raw={"status": {"value": "unloaded"}}),
+			types.SimpleNamespace(id="broken", display_name="Broken", raw={"status": {"value": "unloaded", "failed": True}}),
+		],
+	))
+	monkeypatch.setattr(app_mod, "threading", types.SimpleNamespace(
+		Thread=lambda **kwargs: types.SimpleNamespace(start=lambda: workers.append(kwargs["target"]))
+	))
+	bindings = {}
+	layer = layer_module.AssistantLayerController([], lambda key, script: bindings.update({key: script}), bindings.clear, lambda: None)
+	layer.activate()
+	announcements.clear()
+	application = object.__new__(app_mod.AIAssistantApplication)
+	application.layer_mode = layer
+	application.select_model_for_current_provider()
+	workers.pop()()
+	callbacks.pop()()
+	assert announcements == ["1: lfm3 (loaded)\n2: Nemotron (unloaded)\n3: Broken (failed)"]
+
+
+def test_report_current_provider_model_includes_passive_local_state(monkeypatch):
+	spoken = []
+	monkeypatch.setattr(app_mod.nvda_ui, "message", spoken.append)
+	monkeypatch.setattr(app_mod, "get_provider_display_name", lambda p: "llama.cpp (advanced)" if p == "llama-cpp-server" else p)
+	monkeypatch.setattr(
+		app_mod,
+		"get_provider_state",
+		lambda: types.SimpleNamespace(provider="llama-cpp-server", model_name="lfm3"),
+	)
+	monkeypatch.setattr(
+		app_mod.AIAssistantApplication,
+		"_passive_local_status_message",
+		staticmethod(lambda provider_id, model_id: "Server: running. Model state: unloaded."),
+	)
+	application = object.__new__(app_mod.AIAssistantApplication)
+	application.report_current_provider_model()
+	assert spoken == ["Provider: llama.cpp (advanced). Model: lfm3. Server: running. Model state: unloaded."]
+
+
+
 
 @pytest.mark.parametrize(
 	"running,adopted,matches,expected_applies",

@@ -539,6 +539,10 @@ class ModelManagerDialog(wx.Dialog):
 			_("Status: {status}").format(status=_status_label(model.state)),
 			_("Capabilities: {capabilities}").format(capabilities=caps),
 		]
+		if self._provider.provider_id == "litert-lm":
+			backends_label = _litert_backends_label(model.id)
+			if backends_label:
+				lines.append(_("Supported backends: {backends}").format(backends=backends_label))
 		if desc:
 			lines.append("")
 			lines.append(desc)
@@ -982,6 +986,25 @@ def _capabilities_label(model: ManagedModel) -> str:
 	if "tools" in caps:
 		parts.append(_("Tools"))
 	return ", ".join(parts) if parts else _("Text")
+
+
+def _litert_backends_label(model_id: str) -> str:
+	"""Return verified backend labels for a cataloged LiteRT-LM model, if any."""
+	from ..providers.litert_models import lookup_catalog_friendly_name
+
+	entry = lookup_catalog_friendly_name(model_id)
+	if entry is None:
+		return ""
+	model_def, variant = entry
+	backends = variant.backends if variant is not None and variant.backends else model_def.backends
+	if not backends:
+		return ""
+	labels = {
+		"cpu": _("CPU"),
+		"gpu": _("GPU"),
+		"npu": _("NPU"),
+	}
+	return ", ".join(labels.get(b, b.upper()) for b in backends)
 
 
 def open_model_manager(parent: wx.Window, provider_id: str) -> None:

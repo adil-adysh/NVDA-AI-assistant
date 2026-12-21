@@ -803,3 +803,20 @@ def test_list_server_models_strict_raises_on_worker_error():
 	supervisor = LiteRTServerSupervisor(worker_client=client)
 	with pytest.raises(server_module.LiteRTServerError, match="worker failed"):
 		supervisor.list_server_models(strict=True)
+
+
+def test_installed_previous_version_reads_newest_valid_package(tmp_path):
+	import json
+
+	for version in ("0.18.0", "0.19.1"):
+		pkg = tmp_path / version
+		pkg.mkdir()
+		(pkg / "python.exe").write_bytes(b"")
+		(pkg / "manifest.json").write_text(
+			json.dumps({"runtime": "litert-lm", "version": version, "platform": "windows-x64"}),
+			encoding="utf-8",
+		)
+	supervisor = LiteRTServerSupervisor(version="0.21.0")
+	with mock.patch.object(supervisor, "_server_dir", return_value=tmp_path / "0.21.0"):
+		assert supervisor.target_version == "0.21.0"
+		assert supervisor.installed_previous_version == "0.19.1"
