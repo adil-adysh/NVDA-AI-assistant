@@ -30,8 +30,9 @@ from .download_progress import DownloadProgressDialog
 from ..config.enabled_models import ModelVisibilityStore
 from ..service.model_cache import model_capability_cache, model_catalog_cache
 from ..service.error_reporter import ErrorContext, error_reporter
-from .task_runner import TaskHandle, background_tasks
+from .task_runner import TaskHandle, UiDispatcher, background_tasks
 from ..core.cancellation import cancellation_event_scope
+from ..core.operation_outcome import OperationOutcome
 from .model_filters import matches_model_filters
 from . import nvda_ui
 
@@ -70,6 +71,7 @@ class ModelManagerDialog(wx.Dialog):
 		self._pending_downloads: set[str] = set()
 		self._fetch_task: TaskHandle[list[ManagedModel]] | None = None
 		self._mutation_task: TaskHandle[None] | None = None
+		self._download_task: TaskHandle[None] | None = None
 		self._is_destroyed = False
 		self._refresh_generation = 0
 		self._refresh_pending = False
@@ -217,6 +219,9 @@ class ModelManagerDialog(wx.Dialog):
 		button_sizer.Add(self._configure_btn, flag=wx.LEFT, border=5)
 		s_helper.addItem(button_sizer)
 
+		if self._provider.provider_id == "litert-lm":
+			self._build_inline_progress(main_sizer)
+
 		# ── Close button ─────────────────────────────────────────
 		close_sizer = guiHelper.ButtonHelper(wx.HORIZONTAL)
 		close_sizer.addButton(self, wx.ID_CLOSE, label="")
@@ -227,6 +232,23 @@ class ModelManagerDialog(wx.Dialog):
 		self.SetSizer(main_sizer)
 		main_sizer.Fit(self)
 		self.SetMinSize(self.scaleSize((680, 550)))
+
+	def _build_inline_progress(self, sizer: wx.Sizer) -> None:
+		self._progress_panel = wx.Panel(self, style=wx.TAB_TRAVERSAL)
+		layout = wx.BoxSizer(wx.VERTICAL)
+		caption = _("Model download progress")
+		layout.Add(wx.StaticText(self._progress_panel, label=caption), flag=wx.TOP, border=6)
+		self._progress_gauge = wx.Gauge(self._progress_panel, range=100)
+		self._progress_gauge.SetName(caption)
+		layout.Add(self._progress_gauge, flag=wx.EXPAND | wx.TOP, border=4)
+		self._progress_label = wx.StaticText(self._progress_panel, label="")
+		layout.Add(self._progress_label, flag=wx.EXPAND | wx.TOP, border=4)
+		self._cancel_download_btn = wx.Button(self._progress_panel, label=_("Cancel download"))
+		self._cancel_download_btn.Bind(wx.EVT_BUTTON, self._cancel_inline_download)
+		layout.Add(self._cancel_download_btn, flag=wx.TOP, border=6)
+		self._progress_panel.SetSizer(layout)
+		sizer.Add(self._progress_panel, flag=wx.EXPAND | wx.TOP, border=8)
+		self._progress_panel.Hide()
 
 	def scaleSize(self, size: tuple[int, int]) -> wx.Size:
 		return wx.Size(*size)
@@ -307,7 +329,7 @@ class ModelManagerDialog(wx.Dialog):
 
 	def _request_model_refresh(self, focus_model_id: str | None = None) -> None:
 		"""Fetch provider models off the wx thread."""
-		if self._mutation_task is not None:
+		if self._mutation_task is not None or getattr(self, "_download_task", None) is not None:
 			self._refresh_pending = True
 			return
 		if self._fetch_task is not None and not self._fetch_task.done:
@@ -482,7 +504,7 @@ class ModelManagerDialog(wx.Dialog):
 		return self._get_displayed_model_at(sel)
 
 	def _update_buttons(self) -> None:
-		busy = self._mutation_task is not None
+		busy = self._mutation_task is not None or getattr(self, "_download_task", None) is not None
 		features = self._provider.features
 		self._import_file_btn.Enable(not busy and features.import_model)
 		self._import_hf_btn.Enable(not busy and features.import_model)
@@ -552,6 +574,10 @@ class ModelManagerDialog(wx.Dialog):
 		model = self._get_selected_model()
 		if model is None:
 			return
+		if self._provider.provider_id == "litert-lm":
+			if self._download_task is None and self._mutation_task is None:
+				self._start_inline_download(model)
+			return
 		model_id = model.id
 		self._pending_downloads.add(model_id)
 		self._update_buttons()
@@ -587,6 +613,82 @@ class ModelManagerDialog(wx.Dialog):
 			initial_message=_("Downloading {}...").format(model.display_name),
 		)
 
+	def _start_inline_download(self, model: ManagedModel) -> None:
+		self._refresh_generation += 1
+		if self._fetch_task is not None:
+			self._fetch_task.cancel()
+			self._fetch_task = None
+		self._progress_label.SetLabel(_("Downloading {model}…").format(model=model.display_name))
+		self._progress_gauge.SetValue(0)
+		self._progress_gauge.Pulse()
+		self._progress_gauge.Show()
+		self._cancel_download_btn.Enable()
+		self._progress_panel.Show()
+		self.Layout()
+
+		def work(cancel) -> None:
+			def progress(message: str, downloaded: int | None, total: int | None) -> None:
+				UiDispatcher.post(lambda: self._update_inline_progress(cancel, message, downloaded, total))
+
+			self._provider.download_model(model.id, on_progress=progress, cancel_event=cancel)
+
+		self._download_task = background_tasks.submit(
+			work,
+			on_success=lambda _result: self._set_inline_status(
+				_("{model} downloaded successfully.").format(model=model.display_name),
+			),
+			on_error=lambda error: error_reporter.report(
+				error,
+				ErrorContext(operation="download model", provider=self._provider.provider_id, origin="model manager"),
+				owner=lambda presentation: self._set_inline_status(f"{presentation.title}. {presentation.message}"),
+			),
+			on_finally=lambda: self._finish_inline_download(model.id),
+			is_alive=lambda: not self._is_destroyed,
+		)
+		self._update_buttons()
+		self._cancel_download_btn.SetFocus()
+
+	def _update_inline_progress(self, cancel, message: str, downloaded: int | None, total: int | None) -> None:
+		task = self._download_task
+		if self._is_destroyed or task is None or task.cancel_event is not cancel or cancel.is_set():
+			return
+		self._progress_label.SetLabel(message)
+		if downloaded is not None and total is not None and total > 0:
+			self._progress_gauge.SetValue(max(0, min(100, downloaded * 100 // total)))
+		elif downloaded is not None:
+			self._progress_gauge.Pulse()
+
+	def _set_inline_status(self, message: str) -> None:
+		self._progress_label.SetLabel(message)
+		if self.IsActive():
+			nvda_ui.message(message)
+
+	def _cancel_inline_download(self, _event: wx.Event | None = None) -> None:
+		task = self._download_task
+		if task is None or task.done or task.cancel_event.is_set():
+			return
+		task.cancel()
+		if self._cancel_download_btn.HasFocus():
+			self._list.SetFocus()
+		self._cancel_download_btn.Disable()
+		self._set_inline_status(_("Cancelling download…"))
+
+	def _finish_inline_download(self, model_id: str) -> None:
+		task = self._download_task
+		self._download_task = None
+		self._refresh_pending = False
+		if task is not None and task.outcome is OperationOutcome.CANCELLED:
+			self._set_inline_status(_("Download cancelled."))
+		if self._cancel_download_btn.HasFocus():
+			self._list.SetFocus()
+		self._cancel_download_btn.Disable()
+		self._progress_gauge.Hide()
+		self.Layout()
+		model_catalog_cache.invalidate(self._provider.provider_id)
+		model_capability_cache.invalidate(self._provider.provider_id)
+		self._update_buttons()
+		self._refresh_model_list(model_id)
+
 	def _on_refresh(self, _event: wx.Event) -> None:
 		model_catalog_cache.invalidate(self._provider.provider_id)
 		self._refresh_model_list()
@@ -616,7 +718,7 @@ class ModelManagerDialog(wx.Dialog):
 		self._run_mutation(lambda: self._provider.delete_cached_files(model.id), _("Cached model files deleted."), focus_model_id=model.id)
 
 	def _run_mutation(self, operation, feedback: str, *, focus_model_id: str | None = None, on_success=None) -> None:
-		if self._mutation_task is not None or self._is_destroyed:
+		if self._mutation_task is not None or getattr(self, "_download_task", None) is not None or self._is_destroyed:
 			return
 		self._refresh_generation += 1
 		if self._fetch_task is not None:
@@ -787,7 +889,14 @@ class ModelManagerDialog(wx.Dialog):
 			model.display_name,
 		)
 
-	def _on_close(self, _event: wx.Event) -> None:
+	def _on_close(self, event: wx.Event) -> None:
+		if getattr(self, "_download_task", None) is not None:
+			self._cancel_inline_download()
+			if not isinstance(event, wx.CloseEvent):
+				return
+			if event.CanVeto():
+				event.Veto()
+				return
 		self._is_destroyed = True
 		if self._fetch_task is not None:
 			self._fetch_task.cancel()

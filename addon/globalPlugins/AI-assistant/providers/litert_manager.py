@@ -49,6 +49,33 @@ class LiteRTModelManager(ModelManagerProvider):
 
 	provider_id = "litert-lm"
 
+	@staticmethod
+	def _catalog_description(model_def, variant=None) -> str:
+		"""Describe artifact capabilities and its selected compute target."""
+		parts = [model_def.description]
+		if variant is None:
+			backends = model_def.backends
+			target = model_def.backend_target
+			preferred_backend = model_def.preferred_backend
+			variant_description = ""
+		else:
+			backends = variant.backends
+			target = variant.backend_target
+			preferred_backend = variant.preferred_backend
+			variant_description = variant.description
+		if variant_description:
+			parts.append(variant_description)
+		if backends:
+			backend_labels = {"cpu": _("CPU"), "gpu": _("GPU"), "npu": _("NPU")}
+			labels = ", ".join(backend_labels[backend] for backend in backends)
+			parts.append(_("Supported compute backends: {backends}").format(backends=labels))
+		if preferred_backend != "universal":
+			backend_labels = {"cpu": _("CPU"), "gpu": _("GPU"), "npu": _("NPU")}
+			parts.append(_("Preferred compute backend: {backend}").format(backend=backend_labels[preferred_backend]))
+		if target:
+			parts.append(_("Hardware target: {target}").format(target=target))
+		return "\n".join(part for part in parts if part)
+
 	def __init__(
 		self,
 		config: OpenAICompatConfig | None = None,
@@ -99,15 +126,41 @@ class LiteRTModelManager(ModelManagerProvider):
 		svc = self._download_service or ModelDownloadService()
 		supervisor = self._get_supervisor()
 		models = recommended_models()
-		server_ids_lower: set[str] = {s.lower() for s in supervisor.list_server_models()}
+		server_ids = supervisor.list_server_models()
+		server_ids_lower: set[str] = {s.lower() for s in server_ids}
+		registered_catalog_ids = set(server_ids_lower)
+		for server_id in server_ids:
+			parsed = lookup_catalog_friendly_name(server_id)
+			if parsed is not None:
+				model_def, variant = parsed
+				registered_catalog_ids.add(
+					(variant.friendly_name if variant else model_def.friendly_name).lower()
+				)
 
 		result: list[ManagedModel] = []
 
 		for model in models:
 			if model.has_variants:
+				variant_filenames = {variant.filename for variant in model.variants}
+				if model.filename not in variant_filenames:
+					fn = model.friendly_name
+					registered = (
+						fn.lower() in registered_catalog_ids
+						or model.model_id.lower() in server_ids_lower
+					)
+					in_cache = svc.is_downloaded(model.local_filename)
+					result.append(ManagedModel(
+						id=fn,
+						display_name=model.display_name,
+						state=ModelState.DOWNLOADED if (registered or in_cache) else ModelState.NOT_DOWNLOADED,
+						priority=model.priority,
+						size_hint=model.size_hint_human,
+						capabilities=effective_capabilities_for(model),
+						description=self._catalog_description(model),
+					))
 				for variant in model.variants:
 					fn = variant.friendly_name
-					registered = fn.lower() in server_ids_lower
+					registered = fn.lower() in registered_catalog_ids
 					in_cache = svc.is_downloaded(variant.filename)
 					caps = effective_capabilities_for(model, variant)
 					display = f"{model.display_name} — {variant.display_label}"
@@ -118,12 +171,12 @@ class LiteRTModelManager(ModelManagerProvider):
 						priority=model.priority,
 						size_hint=variant.size_hint_human or model.size_hint_human,
 						capabilities=caps,
-						description=model.description,
+						description=self._catalog_description(model, variant),
 						canonical_id=model.friendly_name,
 					))
 			else:
 				fn = model.friendly_name
-				registered = fn.lower() in server_ids_lower
+				registered = fn.lower() in registered_catalog_ids
 				in_cache = svc.is_downloaded(model.local_filename)
 				caps = effective_capabilities_for(model)
 				result.append(ManagedModel(
@@ -133,7 +186,7 @@ class LiteRTModelManager(ModelManagerProvider):
 					priority=model.priority,
 					size_hint=model.size_hint_human,
 					capabilities=caps,
-					description=model.description,
+					description=self._catalog_description(model),
 				))
 
 		# Surface server-registered models not in the static catalog.
@@ -146,6 +199,8 @@ class LiteRTModelManager(ModelManagerProvider):
 				model_def, variant = parsed
 				caps = effective_capabilities_for(model_def, variant)
 				fn = variant.friendly_name if variant else model_def.friendly_name
+				if fn.lower() in known_ids:
+					continue
 				display = f"{model_def.display_name} — {variant.display_label}" if variant else model_def.display_name
 				result.append(ManagedModel(
 					id=fn,
@@ -154,9 +209,10 @@ class LiteRTModelManager(ModelManagerProvider):
 					priority=model_def.priority,
 					size_hint=variant.size_hint_human if variant else model_def.size_hint_human,
 					capabilities=caps,
-					description=model_def.description,
+					description=self._catalog_description(model_def, variant),
 					canonical_id=model_def.friendly_name if variant else None,
 				))
+				known_ids.add(fn.lower())
 			else:
 				result.append(ManagedModel(
 					id=server_id,
@@ -165,6 +221,7 @@ class LiteRTModelManager(ModelManagerProvider):
 					priority=100,
 					capabilities=("completion", "chat", "streaming", "text_input", "text_output"),
 				))
+				known_ids.add(server_id.lower())
 
 		return result
 
@@ -420,18 +477,33 @@ class LiteRTModelManager(ModelManagerProvider):
 		models = recommended_models()
 		svc = self._download_service or ModelDownloadService()
 		supervisor = self._get_supervisor()
-		server_ids_lower = {s.lower() for s in supervisor.list_server_models()}
+		server_ids = supervisor.list_server_models()
+		registered_catalog_ids = {server_id.lower() for server_id in server_ids}
+		for server_id in server_ids:
+			parsed = lookup_catalog_friendly_name(server_id)
+			if parsed is not None:
+				model_def, variant = parsed
+				registered_catalog_ids.add(
+					(variant.friendly_name if variant else model_def.friendly_name).lower()
+				)
 
 		available: list[str] = []
 		for model in models:
 			if model.has_variants:
+				variant_filenames = {variant.filename for variant in model.variants}
+				if model.filename not in variant_filenames:
+					fn = model.friendly_name
+					if fn.lower() in registered_catalog_ids or svc.is_downloaded(model.local_filename):
+						available.append(fn)
+				elif model.friendly_name.lower() in registered_catalog_ids:
+					available.append(model.friendly_name)
 				for variant in model.variants:
 					fn = variant.friendly_name
-					if fn.lower() in server_ids_lower or svc.is_downloaded(variant.filename):
+					if fn.lower() in registered_catalog_ids or svc.is_downloaded(variant.filename):
 						available.append(fn)
 			else:
 				fn = model.friendly_name
-				if fn.lower() in server_ids_lower or svc.is_downloaded(model.local_filename):
+				if fn.lower() in registered_catalog_ids or svc.is_downloaded(model.local_filename):
 					available.append(fn)
 		return available
 

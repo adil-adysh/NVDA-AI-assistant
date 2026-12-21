@@ -78,7 +78,7 @@ class BuildImportCandidatesTests(unittest.TestCase):
 			friendly_name="cpu-var",
 			filename="model-cpu.litertlm",
 			display_label="CPU",
-			platform_hint="cpu",
+			preferred_backend="cpu",
 			size_hint_human="1GB",
 			description="CPU variant",
 		)
@@ -87,7 +87,7 @@ class BuildImportCandidatesTests(unittest.TestCase):
 			friendly_name="gpu-var",
 			filename="model-gpu.litertlm",
 			display_label="GPU",
-			platform_hint="gpu",
+			preferred_backend="gpu",
 			size_hint_human="1GB",
 			description="GPU variant",
 		)
@@ -110,7 +110,7 @@ class BuildImportCandidatesTests(unittest.TestCase):
 			friendly_name="cpu-var",
 			filename="model-cpu.litertlm",
 			display_label="CPU",
-			platform_hint="cpu",
+			preferred_backend="cpu",
 			size_hint_human="1GB",
 			description="CPU variant",
 		)
@@ -119,7 +119,7 @@ class BuildImportCandidatesTests(unittest.TestCase):
 			friendly_name="gpu-var",
 			filename="model-gpu.litertlm",
 			display_label="GPU",
-			platform_hint="gpu",
+			preferred_backend="gpu",
 			size_hint_human="1GB",
 			description="GPU variant",
 		)
@@ -136,9 +136,26 @@ class BuildImportCandidatesTests(unittest.TestCase):
 			["model-cpu.litertlm", "model-gpu.litertlm", "primary.litertlm"],
 		)
 
+	def test_backend_overrides_are_keyed_by_catalog_artifact_id(self) -> None:
+		backends = litert_models.catalog_backend_overrides()
+		self.assertEqual(backends["gemma-4-e2b-intel-ptl"], "npu")
+		self.assertEqual(backends["qwen3-5-vl-0-8b-gpu-text-v0190"], "gpu")
+		self.assertEqual(backends["qwen3-5-vl-0-8b-cpu-text-v0190"], "cpu")
+		self.assertNotIn("gemma-4-e2b", backends)
+		self.assertNotIn("qwen3-0.6b-base", backends)
+
+	def test_gpu_recommendations_include_universal_vision_catalog_models(self) -> None:
+		with patch.object(litert_models, "has_gpu", return_value=True):
+			recommended_ids = {model.model_id for model in litert_models.recommended_models()}
+
+		self.assertTrue(
+			{model.model_id for model in litert_models.VISION_COMMUNITY_MODELS}
+			<= recommended_ids
+		)
+
 	def test_skips_variants_with_empty_filename(self) -> None:
-		v_empty = SimpleNamespace(filename="", platform_hint="gpu")
-		v_cpu = SimpleNamespace(filename="cpu.litertlm", platform_hint="cpu")
+		v_empty = SimpleNamespace(filename="", preferred_backend="gpu")
+		v_cpu = SimpleNamespace(filename="cpu.litertlm", preferred_backend="cpu")
 		model_def = SimpleNamespace(
 			has_variants=True,
 			filename="primary.litertlm",

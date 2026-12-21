@@ -141,9 +141,10 @@ def _ensure_model_imported(
 	"""Check that the configured model is registered in the server catalog.
 
 	If the model file exists locally but is not yet imported, run
-	``litert-lm import`` to register it.  When the model has platform
-	variants (CPU, GPU, etc.) the best downloaded variant is imported
-	(GPU preferred on GPU-capable machines, CPU otherwise).
+	``litert-lm import`` to register it. When the model has CPU/GPU
+	variants, the best downloaded one is imported (GPU preferred on
+	GPU-capable machines, CPU otherwise). Hardware-specific NPU variants
+	require explicit selection and are never auto-selected as a fallback.
 	"""
 	from ..providers.litert_models import build_import_candidates, lookup_catalog_friendly_name
 

@@ -67,3 +67,27 @@ def test_explicit_model_ids_do_not_share_loose_active_markers(module):
     model = module.ManagedModel("model-a", "model-a", module.ModelState.REGISTERED,
         actions=(module.ModelAction.SELECT,))
     assert not module._model_matches_active(model, "modela")
+
+def test_inline_download_disables_conflicting_actions(module):
+    model = module.ManagedModel("model", "Model", module.ModelState.NOT_DOWNLOADED,
+        actions=(module.ModelAction.DOWNLOAD, module.ModelAction.REMOVE, module.ModelAction.SELECT))
+    dialog = dialog_shell(module, model)
+    dialog._download_task = Mock()
+    module.ModelManagerDialog._update_buttons(dialog)
+    for control in (dialog._download_btn, dialog._import_file_btn, dialog._import_hf_btn,
+                    dialog._delete_btn, dialog._set_active_btn):
+        control.Enable.assert_called_with(False)
+
+
+def test_close_requests_inline_cancellation_without_closing_parent(module):
+    dialog = dialog_shell(module)
+    dialog._download_task = Mock()
+    dialog._cancel_inline_download = Mock()
+    dialog.EndModal = Mock()
+    close = module.wx.CloseEvent(module.wx.wxEVT_CLOSE_WINDOW)
+    close.SetCanVeto(True)
+    module.ModelManagerDialog._on_close(dialog, close)
+    dialog._cancel_inline_download.assert_called_once()
+    assert close.GetVeto()
+    dialog.EndModal.assert_not_called()
+    assert not dialog._is_destroyed

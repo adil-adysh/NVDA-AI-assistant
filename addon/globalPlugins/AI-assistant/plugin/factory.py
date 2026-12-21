@@ -35,6 +35,7 @@ from ..observability.task_diagnostics import AsyncTaskDiagnostics
 from ..ui import nvda_ui
 from ..ui.task_runner import background_tasks
 from ..providers.provider_proxy import ProviderProxy
+from ..providers.litert_models import catalog_backend_overrides
 from ..providers.runtime.server import build_server_config, get_litert_supervisor
 from ..service.chat import ChatCoordinator, ConversationService
 from ..service.llm import ProviderLLMService
@@ -61,6 +62,7 @@ def build_plugin_services() -> PluginServices:
 			get_num_ctx(),
 			get_all_model_sampling("litert-lm"),
 			backend=get_litert_backend(),
+			model_backends=catalog_backend_overrides(),
 			cache=get_litert_cache(),
 		),
 		endpoint_provider=get_litert_server_url,

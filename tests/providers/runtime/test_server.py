@@ -159,6 +159,31 @@ class BuildServerConfigTests(unittest.TestCase):
 			{"default": {"max_num_tokens": 8192, "backend": "gpu"}},
 		)
 
+	def test_emits_npu_backend_when_provided(self) -> None:
+		config = server_module.build_server_config(8192, {}, backend="npu")
+		self.assertEqual(
+			config,
+			{"default": {"max_num_tokens": 8192, "backend": "npu"}},
+		)
+
+	def test_emits_catalog_backend_overrides_per_model(self) -> None:
+		config = server_module.build_server_config(
+			8192,
+			{"model-gpu": _pinned(temperature=0.5)},
+			backend="cpu",
+			model_backends={"model-gpu": "gpu", "model-npu": "npu"},
+		)
+		self.assertEqual(
+			config,
+			{
+				"default": {"max_num_tokens": 8192, "backend": "cpu"},
+				"models": {
+					"model-gpu": {"temperature": 0.5, "backend": "gpu"},
+					"model-npu": {"backend": "npu"},
+				},
+			},
+		)
+
 	def test_emits_cache_and_cpu_threads_when_provided(self) -> None:
 		config = server_module.build_server_config(
 			16384,

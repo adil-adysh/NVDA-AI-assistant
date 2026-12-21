@@ -308,10 +308,10 @@ class LiteRTCandidateOrderingTests(unittest.TestCase):
 	"""Empirically test build_import_candidates variant ordering and edge cases."""
 
 	def setUp(self) -> None:
-		self.v_cpu1 = SimpleNamespace(filename="model-cpu-q4.litertlm", platform_hint="cpu")
-		self.v_cpu2 = SimpleNamespace(filename="model-cpu-q8.litertlm", platform_hint="cpu")
-		self.v_gpu1 = SimpleNamespace(filename="model-gpu-fp16.litertlm", platform_hint="gpu")
-		self.v_gpu2 = SimpleNamespace(filename="model-gpu-int4.litertlm", platform_hint="gpu")
+		self.v_cpu1 = SimpleNamespace(filename="model-cpu-q4.litertlm", preferred_backend="cpu")
+		self.v_cpu2 = SimpleNamespace(filename="model-cpu-q8.litertlm", preferred_backend="cpu")
+		self.v_gpu1 = SimpleNamespace(filename="model-gpu-fp16.litertlm", preferred_backend="gpu")
+		self.v_gpu2 = SimpleNamespace(filename="model-gpu-int4.litertlm", preferred_backend="gpu")
 
 	def test_gpu_system_orders_gpu_before_cpu_and_appends_primary(self) -> None:
 		"""When has_gpu() is True, GPU variants come before CPU variants, primary last."""
@@ -353,7 +353,7 @@ class LiteRTCandidateOrderingTests(unittest.TestCase):
 
 	def test_primary_already_in_variants_is_not_duplicated(self) -> None:
 		"""If primary filename is one of the variant files, it must not be appended twice."""
-		v_primary_cpu = SimpleNamespace(filename="shared-primary.litertlm", platform_hint="cpu")
+		v_primary_cpu = SimpleNamespace(filename="shared-primary.litertlm", preferred_backend="cpu")
 		model_def = SimpleNamespace(
 			has_variants=True,
 			filename="shared-primary.litertlm",
@@ -383,9 +383,9 @@ class LiteRTCandidateOrderingTests(unittest.TestCase):
 
 	def test_variant_with_empty_or_none_filename_omitted(self) -> None:
 		"""Variants with empty, None, or missing filenames are skipped."""
-		v_empty = SimpleNamespace(filename="", platform_hint="gpu")
-		v_none = SimpleNamespace(filename=None, platform_hint="gpu")
-		v_valid = SimpleNamespace(filename="valid.litertlm", platform_hint="cpu")
+		v_empty = SimpleNamespace(filename="", preferred_backend="gpu")
+		v_none = SimpleNamespace(filename=None, preferred_backend="gpu")
+		v_valid = SimpleNamespace(filename="valid.litertlm", preferred_backend="cpu")
 		model_def = SimpleNamespace(
 			has_variants=True,
 			filename="primary.litertlm",
@@ -396,10 +396,10 @@ class LiteRTCandidateOrderingTests(unittest.TestCase):
 
 		self.assertEqual(candidates, ["valid.litertlm", "primary.litertlm"])
 
-	def test_non_standard_platform_hints_routed_to_cpu(self) -> None:
-		"""Variants with unknown or non-standard platform_hint are treated safely as CPU."""
-		v_npu = SimpleNamespace(filename="model-npu.litertlm", platform_hint="npu")
-		v_custom = SimpleNamespace(filename="model-custom.litertlm", platform_hint="dsp")
+	def test_npu_and_unknown_variants_are_not_auto_selected(self) -> None:
+		"""Only CPU/GPU variants are automatic candidates; target-specific builds need explicit selection."""
+		v_npu = SimpleNamespace(filename="model-npu.litertlm", preferred_backend="npu")
+		v_custom = SimpleNamespace(filename="model-custom.litertlm", preferred_backend="dsp")
 		model_def = SimpleNamespace(
 			has_variants=True,
 			filename="",
@@ -409,8 +409,8 @@ class LiteRTCandidateOrderingTests(unittest.TestCase):
 			candidates = litert_models.build_import_candidates(model_def)
 
 		self.assertEqual(candidates[0], "model-gpu-fp16.litertlm")
-		self.assertIn("model-npu.litertlm", candidates[1:])
-		self.assertIn("model-custom.litertlm", candidates[1:])
+		self.assertNotIn("model-npu.litertlm", candidates)
+		self.assertNotIn("model-custom.litertlm", candidates)
 
 	def test_all_catalog_definitions_produce_valid_unique_candidates(self) -> None:
 		"""Stress test: every built-in catalog model definition produces valid candidate lists."""

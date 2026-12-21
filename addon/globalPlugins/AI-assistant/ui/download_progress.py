@@ -85,13 +85,13 @@ class DownloadProgressDialog(wx.Dialog):
 
 		sizer = wx.BoxSizer(wx.VERTICAL)
 
+		caption = _("Download progress")
+		sizer.Add(wx.StaticText(self, label=caption), flag=wx.ALL, border=12)
+		self._gauge = wx.Gauge(self, range=100, size=(380, 22))
+		self._gauge.SetName(caption)
+		sizer.Add(self._gauge, flag=wx.LEFT | wx.RIGHT | wx.EXPAND, border=12)
 		self._label = wx.StaticText(self, label=initial_message)
 		sizer.Add(self._label, flag=wx.ALL | wx.EXPAND, border=12)
-
-		sizer.AddSpacer(8)
-
-		self._gauge = wx.Gauge(self, range=100, size=(380, 22))
-		sizer.Add(self._gauge, flag=wx.LEFT | wx.RIGHT | wx.EXPAND, border=12)
 		self._has_determinate_progress = False
 		self._pulse_timer = wx.Timer(self)
 		self.Bind(wx.EVT_TIMER, self._on_progress_pulse, self._pulse_timer)
@@ -118,10 +118,19 @@ class DownloadProgressDialog(wx.Dialog):
 		self.SetEscapeId(wx.ID_CANCEL)
 
 		self.CentreOnParent()
-		self.Raise()
+		self.Bind(wx.EVT_SHOW, self._on_show)
 
 		# Close button / Alt+F4 / Escape all route through cancel.
 		self.Bind(wx.EVT_CLOSE, self._on_close)
+
+	def _on_show(self, event: wx.ShowEvent) -> None:
+		event.Skip()
+		if event.IsShown():
+			self._post_ui(self._focus_after_show)
+
+	def _focus_after_show(self) -> None:
+		if self.IsShown() and self.IsActive() and self._cancel_btn.IsEnabled():
+			self._cancel_btn.SetFocus()
 
 	@property
 	def cancel_event(self) -> threading.Event:
@@ -260,8 +269,12 @@ class DownloadProgressDialog(wx.Dialog):
 
 		thread = threading.Thread(target=wrapper, daemon=True)
 		thread.start()
-		dlg.ShowModal()
-		dlg.Destroy()
+		try:
+			dlg.ShowModal()
+		finally:
+			dlg._closed = True
+			dlg._pulse_timer.Stop()
+			dlg.Destroy()
 
 		if on_complete is not None:
 			on_complete()

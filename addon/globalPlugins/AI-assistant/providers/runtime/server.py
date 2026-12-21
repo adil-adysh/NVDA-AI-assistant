@@ -205,6 +205,7 @@ def build_server_config(
 	pinned_models: Mapping[str, Any],
 	*,
 	backend: str = "",
+	model_backends: Mapping[str, str] | None = None,
 	cache: str = "",
 	cpu_thread_count: int = 0,
 ) -> dict[str, Any]:
@@ -223,11 +224,11 @@ def build_server_config(
 	``cpu_thread_count``) ride along in the ``default`` section; empty
 	or zero values are omitted so litert-lm uses its own defaults.
 
-	Per-model sampling pins are written into the ``models.<id>``
-	section for *every* pinned model, matching litert-lm's per-model
-	``ModelConfig`` keys.  litert-lm resolves per-model config at
-	request time for whichever model a chat request targets, so pins
-	for non-active models must be present too.  Values are validated
+	Per-model sampling pins and fixed catalog backends are written into
+	the ``models.<id>`` section, matching litert-lm's per-model
+	``ModelConfig`` keys. litert-lm resolves per-model config at request
+	time for whichever model a chat request targets, so settings for
+	non-active models must be present too. Values are validated
 	against litert-lm's schema bounds (temperature >= 0, top_p in
 	[0, 1], top_k >= 1) so an out-of-range pin can never crash
 	``serve`` at startup; ``max_tokens`` and ``repeat_penalty`` have no
@@ -238,8 +239,11 @@ def build_server_config(
 	    pinned_models: Mapping of server registration model ID to its
 	        explicit pinned sampling config (fields that are ``None``
 	        are not pinned and are skipped).
-	    backend: ``'cpu'`` or ``'gpu'`` compute backend, or ``''`` to
-	        let litert-lm decide.
+	    backend: ``'cpu'``, ``'gpu'`` or ``'npu'`` compute backend, or ``''``
+	        to let litert-lm decide.
+	    model_backends: Fixed catalog artifact backends keyed by the exact
+	        registered model ID. Multi-backend artifacts are omitted so the
+	        global backend remains user-selectable for those models.
 	    cache: ``'disk'``, ``'memory'`` or ``'no'`` cache policy, or
 	        ``''`` to let litert-lm decide.
 	    cpu_thread_count: CPU thread count, or ``0`` to let litert-lm
@@ -278,6 +282,10 @@ def build_server_config(
 			model_cfg["top_k"] = sampling.top_k
 		if model_cfg:
 			models_cfg[model_id] = model_cfg
+	for model_id, model_backend in (model_backends or {}).items():
+		if model_backend not in {"cpu", "gpu", "npu"}:
+			continue
+		models_cfg.setdefault(model_id, {})["backend"] = model_backend
 	if models_cfg:
 		config["models"] = models_cfg
 	return config

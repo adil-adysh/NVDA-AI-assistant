@@ -195,6 +195,81 @@ class DeleteModelCoordinationTests(unittest.TestCase):
 			self._catalog_dir / "models" / "nonexistent"
 		)
 
+	def test_qwen35_primary_and_backend_variants_have_unambiguous_rows(self) -> None:
+		model = next(
+			model for model in litert_models_module.ALL_MODELS
+			if model.friendly_name == "qwen3-5-vl-0-8b"
+		)
+		self.mock_supervisor.list_server_models.return_value = []
+		self.mock_download_svc.is_downloaded.side_effect = lambda name: name == model.filename
+		with mock.patch.object(litert_manager_module, "recommended_models", return_value=(model,)):
+			rows = self.manager.list_managed_models()
+
+		ids = {row.id for row in rows}
+		self.assertIn(model.friendly_name, ids)
+		self.assertIn("qwen3-5-vl-0-8b-cpu-text-v0190", ids)
+		self.assertIn("qwen3-5-vl-0-8b-gpu-text-v0190", ids)
+		self.assertEqual(len(ids), len(rows))
+		gpu_row = next(row for row in rows if row.id == "qwen3-5-vl-0-8b-gpu-text-v0190")
+		self.assertIn("GPU text build", gpu_row.display_name)
+		self.assertIn("Preferred compute backend: GPU", gpu_row.description)
+
+	def test_catalog_repo_registration_updates_primary_row_without_duplicate(self) -> None:
+		model = next(
+			item for item in litert_models_module.ALL_MODELS
+			if item.friendly_name == "qwen3-5-vl-0-8b"
+		)
+		self.mock_supervisor.list_server_models.return_value = [model.model_id]
+		self.mock_download_svc.is_downloaded.return_value = False
+		with mock.patch.object(litert_manager_module, "recommended_models", return_value=(model,)):
+			rows = self.manager.list_managed_models()
+			available_ids = self.manager.get_available_model_ids()
+
+		primary_rows = [row for row in rows if row.id == model.friendly_name]
+		self.assertEqual(len(primary_rows), 1)
+		self.assertEqual(primary_rows[0].state, model_manager_module.ModelState.DOWNLOADED)
+		self.assertIn(model.friendly_name, available_ids)
+
+	def test_backend_override_is_assigned_to_displayed_gemma12_cpu_variant(self) -> None:
+		backends = litert_models_module.catalog_backend_overrides()
+		self.assertEqual(backends["gemma-4-12b-cpu"], "cpu")
+
+	def test_repo_registered_primary_is_available_when_file_is_also_a_variant(self) -> None:
+		model = next(
+			item for item in litert_models_module.ALL_MODELS
+			if item.friendly_name == "gemma-4-12b"
+		)
+		self.mock_supervisor.list_server_models.return_value = [model.model_id]
+		self.mock_download_svc.is_downloaded.return_value = False
+		with mock.patch.object(litert_manager_module, "recommended_models", return_value=(model,)):
+			available_ids = self.manager.get_available_model_ids()
+
+		self.assertIn(model.friendly_name, available_ids)
+
+	def test_activating_backend_specific_variant_keeps_global_backend(self) -> None:
+		self._set_no_catalog()
+		self.mock_supervisor.list_server_models.return_value = []
+		with (
+			mock.patch.object(settings_module, "set_litert_backend") as set_backend,
+			mock.patch.object(litert_manager_module, "set_litert_model_name"),
+		):
+			self.manager.set_active_model("qwen3-5-vl-0-8b-gpu-text-v0190")
+
+		set_backend.assert_not_called()
+		self.mock_supervisor.import_model.assert_called_once()
+
+	def test_catalog_description_reports_backend_and_hardware_target(self) -> None:
+		model = next(
+			item for item in litert_models_module.ALL_MODELS
+			if item.friendly_name == "gemma-4-e2b"
+		)
+		variant = next(item for item in model.variants if item.variant_id == "intel-ptl")
+		with mock.patch.object(litert_manager_module, "_", side_effect=lambda text: text):
+			description = self.manager._catalog_description(model, variant)
+		self.assertIn("Preferred compute backend: NPU", description)
+		self.assertIn("Supported compute backends: NPU", description)
+		self.assertIn("Hardware target: Intel Panther Lake", description)
+
 	def test_download_uses_unique_cache_name_for_shared_huggingface_filename(self) -> None:
 		self.manager._download_model("internvl3-5-2b", lambda *_args: None)
 

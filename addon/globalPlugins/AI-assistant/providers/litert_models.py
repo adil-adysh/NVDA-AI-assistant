@@ -15,6 +15,10 @@ from urllib.parse import quote
 from ..core.translation import _
 
 
+LiteRTBackend = Literal["cpu", "gpu", "npu"]
+LiteRTPreferredBackend = Literal["cpu", "gpu", "npu", "universal"]
+
+
 @dataclass(frozen=True)
 class ModelVariant:
 	"""A specific build of a LiteRT model targeting a particular platform.
@@ -34,7 +38,10 @@ class ModelVariant:
 	        (e.g. ``"gemma-4-E2B-it-gpu.litertlm"``).
 	    display_label: Human-readable label for the variant shown in
 	        the UI (e.g. ``"GPU (D3D12)"``).
-	    platform_hint: Target platform / architecture.
+	    preferred_backend: Preferred runtime backend for this exact artifact.
+	    backends: Backend support explicitly verified for this artifact. Empty
+	        means the repository does not identify the supported backend set.
+	    backend_target: SoC or device target for hardware-specific variants.
 	    size_hint_human: Human-readable size (e.g. ``"~2.1 GB"``).
 	    description: Short description of this variant.
 	    vision: Override for the parent model's ``vision`` flag.
@@ -50,11 +57,15 @@ class ModelVariant:
 	friendly_name: str
 	filename: str
 	display_label: str = ""
-	platform_hint: Literal["cpu", "gpu", "universal"] = "cpu"
+	preferred_backend: LiteRTPreferredBackend = "cpu"
 	size_hint_human: str = ""
 	description: str = ""
 	vision: bool | None = None
 	thinking: bool | None = None
+	# Explicitly confirmed support; empty means the repository does not state it.
+	backends: tuple[LiteRTBackend, ...] = ()
+	# SoC or device target for platform-specific builds (for example, Intel PTL).
+	backend_target: str = ""
 
 
 @dataclass(frozen=True)
@@ -82,11 +93,13 @@ class LiteRTModelDef:
 	    priority: Display ordering — lower = more recommended.
 	        Values ≤ 50 are shown in the "Recommended" group.
 	    license_: SPDX license identifier.
-	    platform_hint: Target platform / architecture hint for the
-	        primary variant.
+	    preferred_backend: Preferred backend for the primary artifact.
 	    variants: Tuple of :class:`ModelVariant` entries describing
 	        platform-specific builds.  When empty the model has a
 	        single file (``filename``).
+	    backends: Backends verified for this primary artifact; empty if the
+	        repository does not identify them.
+	    backend_target: Hardware target for a platform-specific primary file.
 	    cache_filename: Optional unique local filename when multiple
 	        repositories publish an artifact with the same filename.
 	"""
@@ -103,9 +116,11 @@ class LiteRTModelDef:
 	mtp: bool = False
 	priority: int = 100
 	license_: str = "apache-2.0"
-	platform_hint: Literal["cpu", "gpu", "universal"] = "universal"
+	preferred_backend: LiteRTPreferredBackend = "universal"
 	variants: tuple[ModelVariant, ...] = ()
 	cache_filename: str = ""
+	backends: tuple[LiteRTBackend, ...] = ()
+	backend_target: str = ""
 
 	@property
 	def local_filename(self) -> str:
@@ -144,10 +159,10 @@ class LiteRTModelDef:
 			return None
 		if has_gpu():
 			for v in self.variants:
-				if v.platform_hint == "gpu":
+				if v.preferred_backend == "gpu":
 					return v
 		for v in self.variants:
-			if v.platform_hint == "cpu":
+			if v.preferred_backend == "cpu":
 				return v
 		return self.variants[0]
 
@@ -160,23 +175,29 @@ _GEMMA4_E2B_VARIANTS: tuple[ModelVariant, ...] = (
 	ModelVariant("cpu", "gemma-4-e2b-cpu", "gemma-4-E2B-it.litertlm", "CPU (XNNPACK)",
 		"cpu", "~2.1 GB",
 		"Optimised for CPU inference via XNNPACK. Full multimodal: vision + audio + text.",
-		vision=True),
+		vision=True, backends=("cpu", "gpu")),
 	ModelVariant("gpu", "gemma-4-e2b-gpu", "gemma-4-E2B-it-gpu.litertlm", "GPU (WebGPU / D3D12)",
 		"gpu", "~1.9 GB",
 		"Accelerated via WebGPU on Direct3D 12. Text-only — no vision encoder.",
-		vision=False),
+		vision=False, backends=("gpu",)),
 	ModelVariant("web", "gemma-4-e2b-web", "gemma-4-E2B-it-web.litertlm", "Web (WebGPU)",
 		"gpu", "~1.9 GB",
 		"WebGPU build for browser-based runtimes. Text-only — no vision encoder.",
+		vision=False, backends=("gpu",), backend_target="Web"),
+	ModelVariant("intel-lnl", "gemma-4-e2b-intel-lnl", "gemma-4-E2B-it_intel_LNL.litertlm", _("Intel Lunar Lake (NPU)"),
+		"npu", "~2.8 GB",
+		_("Intel Lunar Lake NPU-accelerated build."), backend_target="Intel Lunar Lake", backends=("npu",),
 		vision=False),
-	ModelVariant("intel-lnl", "gemma-4-e2b-intel-lnl", "gemma-4-E2B-it_intel_LNL.litertlm", "Intel Lunar Lake (NPU)",
-		"gpu", "~2.8 GB",
-		"Intel Lunar Lake NPU-accelerated build.",
+	ModelVariant("intel-ptl", "gemma-4-e2b-intel-ptl", "gemma-4-E2B-it_intel_PTL.litertlm", _("Intel Panther Lake (NPU)"),
+		"npu", "~2.8 GB",
+		_("Intel Panther Lake NPU-accelerated build."), backend_target="Intel Panther Lake", backends=("npu",),
 		vision=False),
-	ModelVariant("intel-ptl", "gemma-4-e2b-intel-ptl", "gemma-4-E2B-it_intel_PTL.litertlm", "Intel Panther Lake (NPU)",
-		"gpu", "~2.8 GB",
-		"Intel Panther Lake NPU-accelerated build.",
-		vision=False),
+	ModelVariant("tensor-g5", "gemma-4-e2b-tensor-g5", "gemma-4-E2B-it_Google_Tensor_G5.litertlm", _("Google Tensor G5 (NPU)"),
+		"npu", "", _("Google Tensor G5-targeted NPU build."), backend_target="Google Tensor G5", backends=("npu",)),
+	ModelVariant("tensor-g6", "gemma-4-e2b-tensor-g6", "gemma-4-E2B-it_Google_Tensor_G6.litertlm", _("Google Tensor G6 (NPU)"),
+		"npu", "", _("Google Tensor G6-targeted NPU build."), backend_target="Google Tensor G6", backends=("npu",)),
+	ModelVariant("qualcomm-qcs8275", "gemma-4-e2b-qualcomm-qcs8275", "gemma-4-E2B-it_Qualcomm_QCS8275.litertlm", _("Qualcomm QCS8275 (NPU)"),
+		"npu", "", _("Qualcomm QCS8275-targeted NPU build."), backend_target="Qualcomm QCS8275", backends=("npu",)),
 )
 
 GEMMA_4_E2B = LiteRTModelDef(
@@ -190,9 +211,10 @@ GEMMA_4_E2B = LiteRTModelDef(
 	vision=True,
 	thinking=True,
 	priority=10,
-	platform_hint="cpu",
+	preferred_backend="cpu",
 	mtp=True,
 	variants=_GEMMA4_E2B_VARIANTS,
+	backends=("cpu", "gpu"),
 )
 
 # Gemma 4 E4B variants (from: litert-community/gemma-4-E4B-it-litert-lm)
@@ -200,14 +222,17 @@ _GEMMA4_E4B_VARIANTS: tuple[ModelVariant, ...] = (
 	ModelVariant("cpu", "gemma-4-e4b-cpu", "gemma-4-E4B-it.litertlm", "CPU (XNNPACK)",
 		"cpu", "~3.7 GB",
 		"Optimised for CPU inference via XNNPACK. Full multimodal: vision + audio + text.",
+		backends=("cpu", "gpu"),
 		vision=True),
 	ModelVariant("gpu", "gemma-4-e4b-gpu", "gemma-4-E4B-it-gpu.litertlm", "GPU (WebGPU / D3D12)",
 		"gpu", "~3.0 GB",
 		"Accelerated via WebGPU on Direct3D 12. Text-only — no vision encoder.",
+		backends=("gpu",),
 		vision=False),
 	ModelVariant("web", "gemma-4-e4b-web", "gemma-4-E4B-it-web.litertlm", "Web (WebGPU)",
 		"gpu", "~3.0 GB",
 		"WebGPU build for browser-based runtimes. Text-only — no vision encoder.",
+		backends=("gpu",),
 		vision=False),
 )
 
@@ -222,21 +247,24 @@ GEMMA_4_E4B = LiteRTModelDef(
 	vision=True,
 	thinking=True,
 	priority=20,
-	platform_hint="cpu",
+	preferred_backend="cpu",
 	variants=_GEMMA4_E4B_VARIANTS,
+	backends=("cpu", "gpu"),
 )
 
 # Gemma 4 12B variants (from: litert-community/gemma-4-12B-it-litert-lm)
 _GEMMA4_12B_VARIANTS: tuple[ModelVariant, ...] = (
 	ModelVariant("cpu", "gemma-4-12b-cpu", "gemma-4-12B-it.litertlm", "CPU (XNNPACK)",
 		"cpu", "~6.5 GB",
-		"Optimised for CPU inference via XNNPACK."),
+		"Optimised for CPU inference via XNNPACK.", backends=("cpu",)),
 	ModelVariant("gpu", "gemma-4-12b-gpu", "gemma-4-12B-it-gpu.litertlm", "GPU (WebGPU / D3D12)",
 		"gpu", "~6.0 GB",
-		"Accelerated via WebGPU on Direct3D 12."),
+		"Accelerated via WebGPU on Direct3D 12.", backends=("gpu",)),
 	ModelVariant("web", "gemma-4-12b-web", "gemma-4-12B-it-web.litertlm", "Web (WebGPU)",
 		"gpu", "~6.0 GB",
-		"WebGPU build for browser-based runtimes."),
+		"WebGPU build for browser-based runtimes.", backends=("gpu",)),
+	ModelVariant("intel-ptl", "gemma-4-12b-intel-ptl", "gemma4-12B-it-Intel_PTL_NPU.litertlm", _("Intel Panther Lake (NPU)"),
+		"npu", "", _("Intel Panther Lake-targeted NPU build."), backend_target="Intel Panther Lake", backends=("npu",)),
 )
 
 GEMMA_4_12B = LiteRTModelDef(
@@ -250,8 +278,9 @@ GEMMA_4_12B = LiteRTModelDef(
 	vision=False,
 	thinking=True,
 	priority=50,
-	platform_hint="gpu",
+	preferred_backend="cpu",
 	variants=_GEMMA4_12B_VARIANTS,
+	backends=("cpu",),
 )
 
 # ── Community models ─────────────────────────────────────────────
@@ -260,7 +289,7 @@ GEMMA_4_12B = LiteRTModelDef(
 _PEPPX_VARIANTS: tuple[ModelVariant, ...] = (
 	ModelVariant("max", "peppx-uncensored-max", "gemma-4-E2B-it-Uncensored-MAX.litertlm", "MAX (FP32)",
 		"gpu", "~2.5 GB",
-		"Full-precision uncensored fine-tune."),
+		"Full-precision uncensored fine-tune.", backends=("cpu", "gpu", "npu")),
 	ModelVariant("int4", "peppx-uncensored-int4", "gemma4_uncensored_INT4_8192.litertlm", "INT4 (8K context)",
 		"cpu", "~2.6 GB",
 		"INT4 quantized with 8192 context window."),
@@ -276,7 +305,7 @@ PEPPX_UNCENSORED = LiteRTModelDef(
 	gated=False,
 	vision=False,
 	priority=100,
-	platform_hint="gpu",
+	preferred_backend="gpu",
 	variants=_PEPPX_VARIANTS,
 )
 
@@ -284,15 +313,15 @@ PEPPX_UNCENSORED = LiteRTModelDef(
 
 # Qwen3 0.6B variants (from: litert-community/Qwen3-0.6B)
 _QWEN3_0_6B_VARIANTS: tuple[ModelVariant, ...] = (
-	ModelVariant("base", "qwen3-0.6b-base", "Qwen3-0.6B.litertlm", "Base (FP32)",
+	ModelVariant("base", "qwen3-0.6b-base", "Qwen3-0.6B.litertlm", "Dynamic INT8",
 		"cpu", "~614 MB",
-		"Full-precision base model, 4K context."),
-	ModelVariant("int4", "qwen3-0.6b-int4", "qwen3_0_6b_mixed_int4.litertlm", "Mixed INT4",
-		"cpu", "~498 MB",
-		"Mixed INT4 quantized for reduced memory."),
+		"Dynamic INT8 weights with float KV cache; 4K context.", backends=("cpu", "gpu")),
 	ModelVariant("dynamic", "qwen3-0.6b-dynamic", "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm", "Dynamic INT4 (AFP32)",
 		"cpu", "~344 MB",
-		"Dynamic weight INT4 with asymmetric FP32 activations."),
+		"Dynamic weight INT4 with asymmetric FP32 activations.", backends=("cpu", "gpu")),
+	ModelVariant("mediatek-mt6993", "qwen3-0.6b-mediatek-mt6993", "Qwen3-0.6B.mediatek.mt6993.litertlm", _("MediaTek MT6993 (NPU)"),
+		"npu", "~992 MB", _("A16W8 artifact targeted to the MediaTek MT6993 NPU."),
+		backend_target="MediaTek MT6993", backends=("npu",)),
 )
 
 QWEN3_0_6B = LiteRTModelDef(
@@ -306,8 +335,9 @@ QWEN3_0_6B = LiteRTModelDef(
 	vision=False,
 	thinking=True,
 	priority=30,
-	platform_hint="cpu",
+	preferred_backend="cpu",
 	variants=_QWEN3_0_6B_VARIANTS,
+	backends=("cpu", "gpu"),
 )
 
 # Qwen3 1.7B variants (from: litert-community/Qwen3-1.7B)
@@ -331,7 +361,7 @@ QWEN3_1_7B = LiteRTModelDef(
 	vision=False,
 	thinking=True,
 	priority=30,
-	platform_hint="cpu",
+	preferred_backend="cpu",
 	variants=_QWEN3_1_7B_VARIANTS,
 )
 
@@ -356,7 +386,7 @@ QWEN3_4B = LiteRTModelDef(
 	vision=False,
 	thinking=True,
 	priority=20,
-	platform_hint="cpu",
+	preferred_backend="cpu",
 	variants=_QWEN3_4B_VARIANTS,
 )
 
@@ -381,7 +411,7 @@ QWEN3_8B = LiteRTModelDef(
 	vision=False,
 	thinking=True,
 	priority=50,
-	platform_hint="cpu",
+	preferred_backend="cpu",
 	variants=_QWEN3_8B_VARIANTS,
 )
 
@@ -406,14 +436,14 @@ QWEN3_14B = LiteRTModelDef(
 	vision=False,
 	thinking=True,
 	priority=100,
-	platform_hint="cpu",
+	preferred_backend="cpu",
 	variants=_QWEN3_14B_VARIANTS,
 )
 
 # ── Vision-language community models ────────────────────────────────
-# Single-file builds verified against their Hugging Face model cards and
-# repository file listings (2026-11-20). Keep filenames exact: the runtime
-# import path accepts one .litertlm container per model.
+# Primary artifacts and backend-specific alternatives verified against the
+# Hugging Face repository listings (2026-11-25). Keep filenames exact: LiteRT-LM
+# imports one .litertlm container per model registration.
 
 def _vision_model(
 	model_id: str,
@@ -427,6 +457,9 @@ def _vision_model(
 	license_: str = "apache-2.0",
 	thinking: bool = False,
 	cache_filename: str = "",
+	variants: tuple[ModelVariant, ...] = (),
+	backends: tuple[LiteRTBackend, ...] = (),
+	preferred_backend: LiteRTPreferredBackend = "universal",
 ) -> LiteRTModelDef:
 	return LiteRTModelDef(
 		model_id=model_id,
@@ -440,7 +473,36 @@ def _vision_model(
 		priority=priority,
 		license_=license_,
 		cache_filename=cache_filename,
+		variants=variants,
+		backends=backends,
+		preferred_backend=preferred_backend,
 	)
+
+
+_QWEN35_0_8B_VARIANTS: tuple[ModelVariant, ...] = (
+	ModelVariant(
+		"cpu-text-v0190",
+		"qwen3-5-vl-0-8b-cpu-text-v0190",
+		"Qwen3.5-0.8B_int8.litertlm",
+		_("CPU text build (LiteRT-LM 0.19)"),
+		"cpu",
+		"",
+		_("Text-only CPU build for LiteRT-LM 0.19.x."),
+		vision=False,
+		backends=("cpu",),
+	),
+	ModelVariant(
+		"gpu-text-v0190",
+		"qwen3-5-vl-0-8b-gpu-text-v0190",
+		"Qwen3.5-0.8B_int8_gpu_composite_v0190.litertlm",
+		_("GPU text build (LiteRT-LM 0.19)"),
+		"gpu",
+		"",
+		_("GPU-optimized text-only build; requires LiteRT-LM 0.19.0 or newer."),
+		vision=False,
+		backends=("gpu",),
+	),
+)
 
 
 VISION_COMMUNITY_MODELS: tuple[LiteRTModelDef, ...] = (
@@ -523,7 +585,8 @@ VISION_COMMUNITY_MODELS: tuple[LiteRTModelDef, ...] = (
 	_vision_model("litert-community/Qwen3.5-0.8B", "qwen3-5-vl-0-8b",
 		"Qwen3.5-0.8B-VL_int8.litertlm", "Qwen3.5 0.8B Vision",
 		"Lightweight hybrid vision-language model; text-and-image input, Apache 2.0.",
-		"~1.21 GB", thinking=True, priority=25),
+		"~1.21 GB", thinking=True, priority=25, variants=_QWEN35_0_8B_VARIANTS,
+		backends=("cpu", "gpu"), preferred_backend="universal"),
 	_vision_model("litert-community/Qwen3.5-2B", "qwen3-5-vl-2b",
 		"Qwen3.5-2B-VL_int8.litertlm", "Qwen3.5 2B Vision",
 		"Hybrid vision-language model with a larger decoder; text-and-image input, Apache 2.0.",
@@ -629,11 +692,39 @@ def recommended_models() -> tuple[LiteRTModelDef, ...]:
 	On GPU-capable machines this includes larger GPU-targeted models;
 	on CPU-only machines it returns the conservative CPU set.
 	"""
+	def supports(model: LiteRTModelDef, backend: LiteRTBackend) -> bool:
+		if backend in model.backends or model.preferred_backend == backend:
+			return True
+		return any(
+			backend in variant.backends or variant.preferred_backend == backend
+			for variant in model.variants
+		)
+
 	if has_gpu():
 		return tuple(
-			m for m in ALL_MODELS if m.platform_hint in ("cpu", "universal", "gpu") and m.priority <= 60
+			m for m in ALL_MODELS
+			if (supports(m, "cpu") or supports(m, "gpu") or m.preferred_backend == "universal")
+			and m.priority <= 60
 		)
-	return tuple(m for m in ALL_MODELS if m.platform_hint in ("cpu", "universal"))
+	return tuple(m for m in ALL_MODELS if supports(m, "cpu") or m.preferred_backend == "universal")
+
+
+def catalog_backend_overrides() -> dict[str, LiteRTBackend]:
+	"""Return fixed backends keyed by exact registered artifact ID.
+
+	The primary artifact uses the model friendly name; backend variants use their
+	variant friendly names. Artifacts with a single verified backend use that
+	backend. Multi-backend artifacts preserve the provider-wide user preference;
+	artifacts without verified backend support do not get an override.
+	"""
+	result: dict[str, LiteRTBackend] = {}
+	for model in ALL_MODELS:
+		if len(model.backends) == 1:
+			result[model.friendly_name] = model.backends[0]
+		for variant in model.variants:
+			if len(variant.backends) == 1:
+				result[variant.friendly_name] = variant.backends[0]
+	return result
 
 
 def effective_capabilities_for(
@@ -703,10 +794,10 @@ def build_import_candidates(definition: LiteRTModelDef | object | None) -> list[
 		fn = getattr(v, "filename", "")
 		if not fn:
 			continue
-		pf: str = getattr(v, "platform_hint", "cpu")
+		pf: str = getattr(v, "preferred_backend", "cpu")
 		if pf == "gpu":
 			gpu_files.append(fn)
-		else:
+		elif pf == "cpu":
 			cpu_files.append(fn)
 
 	if has_gpu():

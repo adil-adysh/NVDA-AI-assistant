@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from types import ModuleType
 from types import SimpleNamespace
 
@@ -30,7 +31,7 @@ class _VisibilityStore:
 
 
 @pytest.fixture
-def model_manager(monkeypatch):
+def model_manager(monkeypatch, request):
 	app = wx.App.Get() or wx.App(False)
 	frame = wx.Frame(None)
 	frame.Hide()
@@ -55,7 +56,7 @@ def model_manager(monkeypatch):
 	)
 	features = SimpleNamespace(download=True, delete=True, import_model=True)
 	provider = SimpleNamespace(
-		provider_id="test-provider",
+		provider_id=getattr(request, "param", "test-provider"),
 		features=features,
 		active_model_id="active-model",
 		list_managed_models=lambda: [],
@@ -230,3 +231,43 @@ def test_llama_preset_list_selects_active_preset_on_first_load(model_manager):
 		dialog.Destroy()
 		frame.Destroy()
 		_app.ProcessPendingEvents()
+
+
+
+@pytest.mark.parametrize("model_manager", ["litert-lm"], indirect=True)
+def test_litert_download_stays_in_model_manager_and_cancel_remains_keyboard_accessible(model_manager, monkeypatch):
+	app, module, dialog, _store, _callbacks = model_manager
+	model = module.ManagedModel("download", "Download model", module.ModelState.NOT_DOWNLOADED)
+	cancel = threading.Event()
+	task = SimpleNamespace(done=False, cancel_event=cancel, cancel=cancel.set, outcome=None)
+	callbacks = {}
+
+	def submit(_work, **kwargs):
+		callbacks.update(kwargs)
+		return task
+
+	monkeypatch.setattr(module.background_tasks, "submit", submit)
+	monkeypatch.setattr(dialog, "_refresh_model_list", lambda _model_id: None)
+	monkeypatch.setattr(dialog, "_get_selected_model", lambda: model)
+	dialog.Show()
+	dialog._on_download(None)
+	app.ProcessPendingEvents()
+
+	assert dialog.IsShown() and dialog.IsEnabled()
+	assert dialog._progress_panel.IsShown()
+	assert dialog._cancel_download_btn.AcceptsFocusFromKeyboard()
+	assert not dialog._progress_gauge.AcceptsFocusFromKeyboard()
+	assert dialog._progress_gauge.GetName() == "Model download progress"
+	assert not dialog._download_btn.IsEnabled() and not dialog._import_file_btn.IsEnabled()
+	dialog._update_inline_progress(cancel, "Downloading 45%", 45, 100)
+	assert dialog._progress_gauge.GetValue() == 45
+
+	dialog._cancel_inline_download()
+	assert cancel.is_set() and not dialog._cancel_download_btn.IsEnabled()
+	dialog._update_inline_progress(cancel, "Late update", 50, 100)
+	assert dialog._progress_label.GetLabel() == "Cancelling download…"
+	task.outcome = module.OperationOutcome.CANCELLED
+	callbacks["on_finally"]()
+	assert dialog._progress_label.GetLabel() == "Download cancelled."
+	assert not dialog._progress_gauge.IsShown()
+	assert dialog._import_file_btn.IsEnabled()
