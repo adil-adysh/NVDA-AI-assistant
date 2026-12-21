@@ -9,11 +9,18 @@ Enforces Invariants A16, A17, A18.
 from __future__ import annotations
 
 import argparse
+import gettext
 import logging
 import os
+from pathlib import Path
 import sys
 
 from .server import WorkerServer
+
+if __package__ == "worker":
+	from core.translation import register_translator
+else:
+	from ..core.translation import register_translator
 
 
 def setup_worker_logging(log_file: str | None, log_level: str) -> None:
@@ -42,9 +49,15 @@ def main() -> int:
 	parser.add_argument("--log-file", default=None)
 	parser.add_argument("--log-level", default="INFO")
 	parser.add_argument("--instance-id", default=None)
+	parser.add_argument("--ui-language", default="en")
 	args = parser.parse_args()
 	if args.generation < 1:
 		parser.error("--generation must be positive")
+
+	# The worker has no NVDA process; use the same catalog and UI language.
+	locale_dir = Path(__file__).resolve().parents[3] / "locale"
+	translations = gettext.translation("nvda", localedir=locale_dir, languages=[args.ui_language], fallback=True)
+	register_translator(translations.gettext)
 
 	# Scope pipe names if instance-id is provided (for test concurrency)
 	cmd_pipe = (

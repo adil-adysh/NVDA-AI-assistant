@@ -2,20 +2,18 @@
 """AI Assistant settings dialog and its accessible tab panels."""
 from __future__ import annotations
 
-import builtins
 import math
 import logging
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, cast
 
-import addonHandler
 import wx
 from gui import guiHelper
 from gui.settingsDialogs import SettingsDialog
 from wx.lib import scrolledpanel
 
+from ..core.translation import _
 from ..config import defaults
 from ..config.settings import (
 	build_provider_config, get_enabled_providers, get_embedding_enabled, get_embedding_model,
@@ -42,8 +40,6 @@ from ..service.model_cache import model_capability_cache, model_catalog_cache
 from .task_runner import TaskHandle, background_tasks
 from .mcp_settings import McpSettingsPanel
 
-addonHandler.initTranslation()
-_ = cast(Callable[[str], str], getattr(builtins, "_", lambda value: value))
 log = logging.getLogger(__name__)
 _active_settings_dialog: weakref.ReferenceType[AIAssistantSettingsDialog] | None = None
 

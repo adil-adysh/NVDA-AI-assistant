@@ -20,6 +20,7 @@ import urllib.request
 from collections.abc import Callable
 from urllib.parse import quote
 
+from ...core.translation import _
 from ..interfaces import ProgressCallback
 from .download import DownloadCancelledError, _download_url_resume
 
@@ -39,7 +40,7 @@ def _file_sha256(path: Path, cancel_event: threading.Event | None) -> str:
 	with path.open("rb") as stream:
 		while True:
 			if cancel_event is not None and cancel_event.is_set():
-				raise DownloadCancelledError("Model verification cancelled")
+				raise DownloadCancelledError(_("Model verification cancelled"))
 			chunk = stream.read(1024 * 1024)
 			if not chunk:
 				break
@@ -113,10 +114,10 @@ class ModelDownloadService:
 		"""
 		dest = self._model_path(model_name)
 		if cancel_event is not None and cancel_event.is_set():
-			raise DownloadCancelledError("Model download cancelled")
+			raise DownloadCancelledError(_("Model download cancelled"))
 		if dest.exists():
 			if expected_sha256 and _file_sha256(dest, cancel_event) != expected_sha256.lower():
-				raise ModelDownloadError(f"SHA-256 mismatch for cached model {model_name}")
+				raise ModelDownloadError(_('SHA-256 mismatch for cached model {model_name}').format(model_name=model_name))
 			log.info("Model %s already cached at %s", model_name, dest)
 			return dest
 
@@ -128,7 +129,7 @@ class ModelDownloadService:
 
 				client = get_worker_client_for_operation()
 			except Exception as exc:
-				raise ModelDownloadError(f"Worker startup failed: {exc}") from exc
+				raise ModelDownloadError(_('Worker startup failed: {exc}').format(exc=exc)) from exc
 
 		if client is not None:
 			try:
@@ -151,7 +152,7 @@ class ModelDownloadService:
 			except (DownloadCancelledError, ModelDownloadError):
 				raise
 			except Exception as exc:
-				raise ModelDownloadError(f"Worker model download failed: {exc}") from exc
+				raise ModelDownloadError(_('Worker model download failed: {exc}').format(exc=exc)) from exc
 
 		dest.parent.mkdir(parents=True, exist_ok=True)
 		part_path = dest.parent / f"{dest.name}.part"
@@ -183,17 +184,17 @@ class ModelDownloadService:
 			raise
 		except Exception as exc:
 			# Leave .part in place for future resume attempts
-			raise ModelDownloadError(f"Failed to download {model_name} from {url}: {exc}") from exc
+			raise ModelDownloadError(_('Failed to download {model_name} from {url}: {exc}').format(model_name=model_name, url=url, exc=exc)) from exc
 
 		# Optional SHA-256 verification
 		if expected_sha256:
 			if on_progress:
-				on_progress(f"Verifying {model_name}...")
+				on_progress(_("Verifying {model}...").format(model=model_name))
 			actual = _file_sha256(part_path, cancel_event)
 			if actual != expected_sha256.lower():
 				_cleanup(part_path)
 				raise ModelDownloadError(
-					f"SHA-256 mismatch for {model_name}: expected {expected_sha256}, got {actual}"
+					_('SHA-256 mismatch for {model_name}: expected {expected_sha256}, got {actual}').format(model_name=model_name, expected_sha256=expected_sha256, actual=actual)
 				)
 
 		# Atomic rename .part → final name
@@ -202,7 +203,7 @@ class ModelDownloadService:
 		size_mb = dest.stat().st_size / 1024 / 1024
 		log.info("Model %s downloaded to %s (%.1f MB)", model_name, dest, size_mb)
 		if on_progress:
-			on_progress(f"{model_name} ready ({size_mb:.0f} MB)")
+			on_progress(_("{model} ready ({size_mb:.0f} MB)").format(model=model_name, size_mb=size_mb))
 
 		return dest
 
@@ -247,11 +248,11 @@ class ModelDownloadService:
 				payload = json.loads(response.read().decode("utf-8"))
 		except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
 			raise ModelDownloadError(
-				f"Could not inspect Hugging Face repository {repository}:{revision}: {exc}"
+				_('Could not inspect Hugging Face repository {repository}:{revision}: {exc}').format(repository=repository, revision=revision, exc=exc)
 			) from exc
 
 		if not isinstance(payload, list):
-			raise ModelDownloadError(f"Unexpected Hugging Face file listing for {repository}:{revision}")
+			raise ModelDownloadError(_('Unexpected Hugging Face file listing for {repository}:{revision}').format(repository=repository, revision=revision))
 		allowed = {suffix.lower() for suffix in extensions}
 		candidates = sorted(
 			str(item.get("path", ""))
@@ -262,8 +263,7 @@ class ModelDownloadService:
 		)
 		if not candidates:
 			raise HuggingFaceFileNotFoundError(
-				f"No compatible model file ({', '.join(sorted(allowed))}) found in "
-				f"{repository}:{revision}"
+				_('No compatible model file ({extensions}) found in {repository}:{revision}').format(extensions=', '.join(sorted(allowed)), repository=repository, revision=revision)
 			)
 		return candidates[0]
 
@@ -274,7 +274,7 @@ class ModelDownloadService:
 
 		source_path = Path(source)
 		if not source_path.is_file():
-			raise ModelDownloadError(f"Model file does not exist: {source_path}")
+			raise ModelDownloadError(_('Model file does not exist: {source_path}').format(source_path=source_path))
 		destination = self._model_path(cache_name)
 		destination.parent.mkdir(parents=True, exist_ok=True)
 		if source_path.resolve() != destination.resolve():

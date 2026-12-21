@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ..core.translation import _
 from ..context.formatting import format_focus_capture_text
 from ..context.pipeline import ContextPipeline
 from ..context.types import ExtractionIntent, ImageContext, PromptContext
@@ -25,7 +26,7 @@ class DescribeFocusedImageUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="describe_focused_image",
-			description="Describe the currently focused NVDA object image.",
+			description=_("Describe the currently focused NVDA object image."),
 			extraction_intent=ExtractionIntent(),
 			prompt_key="image_description",
 			tools=(),
@@ -46,14 +47,16 @@ class DescribeFocusedImageUseCase(UseCase):
 
 			provider_name = get_provider_display_name(llm_service.provider_name())
 			model_name = get_model_name().strip()
-			model_label = f"model {model_name}" if model_name else "model"
+			model_label = _("model {name}").format(name=model_name) if model_name else _("model")
 			raise FeatureNotSupportedError(
-				f"The selected {model_label} does not support image description. "
-				f"Switch to a vision-capable model on {provider_name} to describe images."
+				_("The selected {model_label} does not support image description. "
+				"Switch to a vision-capable model on {provider_name} to describe images.").format(
+					model_label=model_label, provider_name=provider_name,
+				)
 			)
 
 		if emit is not None:
-			emit("collecting_context", "Capturing focused object image...")
+			emit("collecting_context", _("Capturing focused object image..."))
 
 		try:
 			capture = capture_focused_object(
@@ -67,7 +70,7 @@ class DescribeFocusedImageUseCase(UseCase):
 			return UseCaseResult(
 				success=False,
 				error_message=str(e),
-				message="Failed to capture focused object",
+				message=_("Failed to capture focused object"),
 			)
 
 		image_context = ImageContext(
@@ -77,7 +80,7 @@ class DescribeFocusedImageUseCase(UseCase):
 		)
 
 		if emit is not None:
-			emit("building_prompt", "Building image description prompt...")
+			emit("building_prompt", _("Building image description prompt..."))
 
 		prompt = build_image_description_prompt(
 			image_context,
@@ -85,7 +88,7 @@ class DescribeFocusedImageUseCase(UseCase):
 		)
 
 		if emit is not None:
-			emit("llm_request", "Generating image description...")
+			emit("llm_request", _("Generating image description..."))
 
 		def stream_handler(partial_text: str, generated_chars: int) -> None:
 			if emit is not None and generated_chars > 0:
@@ -117,7 +120,7 @@ class DescribeFocusedImageUseCase(UseCase):
 
 		return UseCaseResult(
 			success=True,
-			message="Focused image description ready",
+			message=_("Focused image description ready"),
 			initial_image_base64=capture.image_base64,
 			output_text=response.text,
 			output_html=html_output,
@@ -152,7 +155,7 @@ class AttachFocusedImageToChatUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="attach_focused_image_to_chat",
-			description="Open chat with the focused NVDA object image attached.",
+			description=_("Open chat with the focused NVDA object image attached."),
 			extraction_intent=ExtractionIntent(),
 			prompt_key="chat_with_image_context",
 			tools=(),
@@ -167,7 +170,7 @@ class AttachFocusedImageToChatUseCase(UseCase):
 		**kwargs: object,
 	) -> UseCaseResult:
 		if emit is not None:
-			emit("collecting_context", "Capturing focused object image...")
+			emit("collecting_context", _("Capturing focused object image..."))
 
 		try:
 			capture = capture_focused_object(
@@ -181,11 +184,11 @@ class AttachFocusedImageToChatUseCase(UseCase):
 			return UseCaseResult(
 				success=False,
 				error_message=str(e),
-				message="Failed to capture focused object",
+				message=_("Failed to capture focused object"),
 			)
 
 		if emit is not None:
-			emit("building_prompt", "Building chat prompt...")
+			emit("building_prompt", _("Building chat prompt..."))
 
 		# Build an initial descriptive text from focus metadata
 		parts: list[str] = []
@@ -206,7 +209,7 @@ class AttachFocusedImageToChatUseCase(UseCase):
 			success=True,
 			initial_text=initial_text,
 			initial_image_base64=capture.image_base64,
-			message="Chat window ready with focused object image",
+			message=_("Chat window ready with focused object image"),
 			prompt_context=PromptContext(
 				use_case_id=self.spec.id,
 				facts={

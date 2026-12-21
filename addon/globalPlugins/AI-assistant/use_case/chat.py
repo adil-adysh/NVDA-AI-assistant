@@ -7,6 +7,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
+from ..core.translation import _
 from ..context.pipeline import ContextPipeline
 from ..context.types import ExtractionIntent, ForegroundImageRequest, PageTextRequest, PromptContext
 from ..service.llm import LLMService
@@ -21,7 +22,7 @@ class OpenChatUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="open_chat",
-			description="Open a blank chat session.",
+			description=_("Open a blank chat session."),
 			extraction_intent=ExtractionIntent(),
 			prompt_key="chat",
 			tools=(),
@@ -41,7 +42,7 @@ class OpenChatUseCase(UseCase):
 			success=True,
 			initial_text=kwargs.get("initial_text"),
 			initial_image_base64=kwargs.get("initial_image_base64"),
-			message="Chat window ready",
+			message=_("Chat window ready"),
 			prompt_context=PromptContext(
 				use_case_id=self.spec.id,
 				facts={},
@@ -62,7 +63,7 @@ class OpenChatWithPageContentUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="open_chat_with_page_content",
-			description="Open chat about the current page.",
+			description=_("Open chat about the current page."),
 			extraction_intent=ExtractionIntent(requests=(
 				PageTextRequest(),
 			)),
@@ -81,7 +82,7 @@ class OpenChatWithPageContentUseCase(UseCase):
 		**kwargs: object,
 	) -> UseCaseResult:
 		if emit is not None:
-			emit("collecting_context", "Collecting page content...")
+			emit("collecting_context", _("Collecting page content..."))
 		prompt_context = None
 		try:
 			prompt_context = self.collect_prompt_context(
@@ -96,14 +97,14 @@ class OpenChatWithPageContentUseCase(UseCase):
 				exc_info=True,
 			)
 		if emit is not None:
-			emit("building_prompt", "Building chat prompt...")
+			emit("building_prompt", _("Building chat prompt..."))
 
 		provider = getattr(prompt_context, "provider", None) or "unknown"
 		model = getattr(prompt_context, "model", None) or "unknown"
 		return UseCaseResult(
 			success=True,
 			initial_text=kwargs.get("page_content") if isinstance(kwargs.get("page_content"), str) else None,
-			message="Chat window ready",
+			message=_("Chat window ready"),
 			prompt_context=prompt_context,
 			metadata={
 				"provider": provider,
@@ -118,7 +119,7 @@ class OpenChatWithScreenshotUseCase(UseCase):
 	def spec(self) -> UseCaseSpec:
 		return UseCaseSpec(
 			id="open_chat_with_screenshot",
-			description="Open chat with a screenshot attached.",
+			description=_("Open chat with a screenshot attached."),
 			extraction_intent=ExtractionIntent(requests=(
 				ForegroundImageRequest(),
 			)),
@@ -135,7 +136,7 @@ class OpenChatWithScreenshotUseCase(UseCase):
 		**kwargs: object,
 	) -> UseCaseResult:
 		if emit is not None:
-			emit("collecting_context", "Collecting screenshot context...")
+			emit("collecting_context", _("Collecting screenshot context..."))
 		prompt_context = None
 		try:
 			prompt_context = self.collect_prompt_context(context_pipeline, emit=emit)
@@ -147,7 +148,7 @@ class OpenChatWithScreenshotUseCase(UseCase):
 				exc_info=True,
 			)
 		if emit is not None:
-			emit("building_prompt", "Building chat prompt...")
+			emit("building_prompt", _("Building chat prompt..."))
 
 		initial_text = kwargs.get("initial_text")
 		image_base64 = kwargs.get("image_base64")
@@ -162,7 +163,7 @@ class OpenChatWithScreenshotUseCase(UseCase):
 			success=True,
 			initial_text=initial_text,
 			initial_image_base64=image_base64,
-			message="Chat window ready",
+			message=_("Chat window ready"),
 			prompt_context=prompt_context,
 			metadata={
 				"provider": provider,

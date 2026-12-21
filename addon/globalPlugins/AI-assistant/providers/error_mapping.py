@@ -16,6 +16,9 @@ Layer rules
 from __future__ import annotations
 
 from dataclasses import dataclass
+from collections.abc import Callable
+
+from ..core.translation import _
 
 
 # ---------------------------------------------------------------------------
@@ -52,61 +55,12 @@ class ErrorSuggestion:
 # HTTP status code → user-friendly suggestion
 # ---------------------------------------------------------------------------
 
-_STATUS_SUGGESTIONS: dict[int, ErrorSuggestion] = {
-	400: ErrorSuggestion(
-		summary="Invalid request",
-		detail="The request was malformed or contains invalid parameters. Check the message format and try again.",
-		actionable=True,
-	),
-	401: ErrorSuggestion(
-		summary="Authentication failed",
-		detail="The API key is missing or invalid. Check your provider settings and ensure the key is correct.",
-		actionable=True,
-	),
-	403: ErrorSuggestion(
-		summary="Access denied",
-		detail="The API key does not have permission for this operation. Check your API key permissions or billing status.",
-		actionable=False,
-	),
-	404: ErrorSuggestion(
-		summary="Resource not found",
-		detail="The requested model or resource was not found. Verify the model name and API endpoint.",
-		actionable=True,
-	),
-	409: ErrorSuggestion(
-		summary="Request conflict",
-		detail="The request conflicted with the current state of the resource. Please try again.",
-		actionable=True,
-	),
-	429: ErrorSuggestion(
-		summary="Rate limit exceeded",
-		detail="Too many requests. Wait a moment before sending another message, or consider upgrading your plan.",
-		actionable=True,
-	),
-	499: ErrorSuggestion(
-		summary="Request cancelled",
-		detail="The request was cancelled before completion.",
-		actionable=True,
-	),
-	500: ErrorSuggestion(
-		summary="Server error",
-		detail="The AI provider encountered an internal error. This is usually temporary — try again in a few moments.",
-		actionable=True,
-	),
-	503: ErrorSuggestion(
-		summary="Service unavailable",
-		detail="The AI provider is temporarily overloaded or undergoing maintenance. Try again later or switch to a different model.",
-		actionable=True,
-	),
-	504: ErrorSuggestion(
-		summary="Request timed out",
-		detail="The request took too long to complete. Try a shorter message or a different model.",
-		actionable=True,
-	),
-}
-
-
-def suggest_for_status(status_code: int | None, fallback_detail: str | None = None) -> ErrorSuggestion:
+def suggest_for_status(
+	status_code: int | None,
+	fallback_detail: str | None = None,
+	*,
+	translate: Callable[[str], str] = _,
+) -> ErrorSuggestion:
 	"""Return a user-friendly ``ErrorSuggestion`` for an HTTP status code.
 
 	Parameters
@@ -122,13 +76,67 @@ def suggest_for_status(status_code: int | None, fallback_detail: str | None = No
 	ErrorSuggestion
 		A suggestion with ``summary``, ``detail``, and ``actionable`` fields.
 	"""
-	if status_code is not None and status_code in _STATUS_SUGGESTIONS:
-		return _STATUS_SUGGESTIONS[status_code]
+	suggestions = {
+		400: ErrorSuggestion(
+			summary=translate("Invalid request"),
+			detail=translate("The request was malformed or contains invalid parameters. Check the message format and try again."),
+			actionable=True,
+		),
+		401: ErrorSuggestion(
+			summary=translate("Authentication failed"),
+			detail=translate("The API key is missing or invalid. Check your provider settings and ensure the key is correct."),
+			actionable=True,
+		),
+		403: ErrorSuggestion(
+			summary=translate("Access denied"),
+			detail=translate("The API key does not have permission for this operation. Check your API key permissions or billing status."),
+			actionable=False,
+		),
+		404: ErrorSuggestion(
+			summary=translate("Resource not found"),
+			detail=translate("The requested model or resource was not found. Verify the model name and API endpoint."),
+			actionable=True,
+		),
+		409: ErrorSuggestion(
+			summary=translate("Request conflict"),
+			detail=translate("The request conflicted with the current state of the resource. Please try again."),
+			actionable=True,
+		),
+		429: ErrorSuggestion(
+			summary=translate("Rate limit exceeded"),
+			detail=translate("Too many requests. Wait a moment before sending another message, or consider upgrading your plan."),
+			actionable=True,
+		),
+		499: ErrorSuggestion(
+			summary=translate("Request cancelled"),
+			detail=translate("The request was cancelled before completion."),
+			actionable=True,
+		),
+		500: ErrorSuggestion(
+			summary=translate("Server error"),
+			detail=translate("The AI provider encountered an internal error. This is usually temporary — try again in a few moments."),
+			actionable=True,
+		),
+		503: ErrorSuggestion(
+			summary=translate("Service unavailable"),
+			detail=translate("The AI provider is temporarily overloaded or undergoing maintenance. Try again later or switch to a different model."),
+			actionable=True,
+		),
+		504: ErrorSuggestion(
+			summary=translate("Request timed out"),
+			detail=translate("The request took too long to complete. Try a shorter message or a different model."),
+			actionable=True,
+		),
+	}
+	if status_code in suggestions:
+		return suggestions[status_code]
 	# Provide a sensible fallback for unknown codes.
 	code_name = HTTP_RPC_MAP.get(status_code) if status_code else "UNKNOWN"
-	detail = fallback_detail or f"The provider returned an unexpected response (HTTP {status_code} / {code_name})."
+	detail = fallback_detail or translate("The provider returned an unexpected response (HTTP {status_code} / {code_name}).").format(
+		status_code=status_code, code_name=code_name,
+	)
 	return ErrorSuggestion(
-		summary="Provider request failed",
+		summary=translate("Provider request failed"),
 		detail=detail,
 		actionable=True,
 	)

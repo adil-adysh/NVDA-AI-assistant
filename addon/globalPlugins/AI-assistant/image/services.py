@@ -7,6 +7,7 @@ from typing import Literal
 
 from PIL import Image, ImageGrab
 
+from ..core.translation import _
 from .objects import clip_location_to_containers, get_object_location, get_object_safe
 from .screen_curtain import check_screen_curtain
 from .types import ImageFormat
@@ -35,11 +36,11 @@ class ImageCaptureService:
 
 		obj = get_object_safe(source)
 		if obj is None:
-			raise RuntimeError(f"Unable to locate the {source} object for capture.")
+			raise RuntimeError(_('Unable to locate the {source} object for capture.').format(source=source))
 
 		location = get_object_location(obj)
 		if location is None:
-			raise RuntimeError(f"The {source} object has no usable screen location.")
+			raise RuntimeError(_('The {source} object has no usable screen location.').format(source=source))
 
 		# Clip to visible area like the Screenshots Wizard add-on does
 		location = clip_location_to_containers(obj, location)
@@ -66,7 +67,7 @@ class ImagePreprocessor:
 		quality: int | None = None,
 	) -> bytes:
 		if max_side <= 0:
-			raise ValueError("max_side must be a positive integer")
+			raise ValueError(_("max_side must be a positive integer"))
 
 		image = Image.open(BytesIO(image_bytes))
 		image.load()
@@ -85,7 +86,7 @@ class ImagePreprocessor:
 			save_kwargs["quality"] = quality or 80
 			save_kwargs["optimize"] = True
 		elif normalized_format != "PNG":
-			raise ValueError(f"Unsupported image format: {image_format}")
+			raise ValueError(_('Unsupported image format: {image_format}').format(image_format=image_format))
 
 		buffer = BytesIO()
 		image.save(buffer, format=normalized_format, **save_kwargs)

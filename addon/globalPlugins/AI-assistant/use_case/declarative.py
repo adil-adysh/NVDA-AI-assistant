@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ..core.translation import _
 from ..context.pipeline import ContextPipeline
 from ..context.types import ExtractionIntent, PromptContext
 from ..service.llm import LLMService
@@ -71,9 +72,9 @@ class DeclarativeUseCase(UseCase):
 			llm_call=self._build_llm_call(llm_service),
 			build_result=self._build_result,
 			emit=emit,
-			collecting_message="Collecting context...",
-			building_prompt_message="Building prompt...",
-			llm_request_message="Generating response...",
+			collecting_message=_("Collecting context..."),
+			building_prompt_message=_("Building prompt..."),
+			llm_request_message=_("Generating response..."),
 			context_reducer=kwargs.get("_context_reducer"),
 			query=kwargs.get("query") if isinstance(kwargs.get("query"), str) else None,
 		)

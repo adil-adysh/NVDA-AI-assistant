@@ -126,6 +126,17 @@ def build_localized_strings(translate: Translator) -> dict[str, str]:
 		"status_heading": translate("Status"),
 		# TRANSLATORS: Heading for the chat panel.
 		"chat_heading": translate("Chat"),
+		# TRANSLATORS: Heading for the conversation transcript.
+		"chat_content_heading": translate("Conversation"),
+		# TRANSLATORS: Accessible heading for the message composer.
+		"composer_heading": translate("Compose message"),
+		# TRANSLATORS: Heading for a one-shot response.
+		"result_heading": translate("Result"),
+		# TRANSLATORS: Display names for roles in a chat conversation.
+		"role_assistant": translate("AI Assistant"),
+		"role_user": translate("You"),
+		"role_system": translate("System"),
+		"role_unknown": translate("Unknown"),
 		# TRANSLATORS: Heading for the recent conversations rail in the chat workspace.
 		"conversation_history_heading": translate("Recent conversations"),
 		# TRANSLATORS: Button text for starting a new stored conversation.
@@ -212,6 +223,7 @@ def build_localized_strings(translate: Translator) -> dict[str, str]:
 		"stop_response": translate("Stop response"),
 		"stopping_status": translate("Stopping response..."),
 		"response_failed_status": translate("Response failed. Review the error and retry."),
+		"response_ready_status": translate("Response ready."),
 		"generating_response_status": translate("Generating response..."),
 		"response_stopped_status": translate("Response stopped."),
 		"stopped_status": translate("Stopped."),
@@ -228,6 +240,10 @@ def build_localized_strings(translate: Translator) -> dict[str, str]:
 		"unknown_schema_status": translate("Unknown host schema."),
 		# TRANSLATORS: Status text shown when the UI protocol version is unsupported.
 		"unsupported_protocol_status": translate("Unsupported host protocol version."),
+		"protocol_version_mismatch_status": translate("Protocol version mismatch. Expected nvda.ui_host v2, got {schema} v{version}."),
+		"unknown_command_status": translate("Unknown command: {command}"),
+		"missing_command_fields_status": translate("Command {command} is missing required fields: {fields}"),
+		"invalid_command_fields_status": translate("Command {command} has invalid field types: {fields}"),
 		# TRANSLATORS: Status text shown when an unknown host message type is received.
 		"unknown_message_type_status": translate("Unknown host message type."),
 		# TRANSLATORS: Status text shown when a host message cannot be parsed.

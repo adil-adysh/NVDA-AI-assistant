@@ -2,13 +2,12 @@
 # pyright: reportMissingImports=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownParameterType=false
 from __future__ import annotations
 
-import builtins
-from collections.abc import Callable
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, cast
+from typing import Any
 
+from ..core.translation import _
 from ..config.state import ProviderState
 from ..core.canonical import Message
 from ..core.events import ProgressEvent
@@ -55,12 +54,6 @@ from .ui_actions import (
 
 log = logging.getLogger(__name__)
 
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 # `translate` is the extraction keyword recognized by the repo's xgettext
 # configuration (site_scons/site_tools/gettexttool); it resolves to the same
 # translator as `_` at runtime.  New user-facing labels must go through it so

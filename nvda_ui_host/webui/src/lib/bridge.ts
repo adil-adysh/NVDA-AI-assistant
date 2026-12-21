@@ -112,8 +112,8 @@ function handleInboundCommand(envelope: Record<string, unknown>): void {
 		setStatus(
 			t(
 				'protocol_version_mismatch_status',
-				`Protocol version mismatch. Expected nvda.ui_host v2, got ${schema} v${version}.`,
-			),
+				'Protocol version mismatch. Expected nvda.ui_host v2, got {schema} v{version}.',
+			).replace('{schema}', String(schema)).replace('{version}', String(version)),
 			true,
 		);
 		emitUiEvent('ui_failed', (envelope.id as string) || null, {
@@ -136,7 +136,7 @@ function handleInboundCommand(envelope: Record<string, unknown>): void {
 	if (!requiredFields) {
 		const reason = `Unknown command: ${commandName}`;
 		console.warn(reason);
-		setStatus(t('unknown_command_status', reason), true);
+		setStatus(t('unknown_command_status', 'Unknown command: {command}').replace('{command}', commandName), true);
 		reportUiFailure(commandId, reason);
 		return;
 	}
@@ -144,7 +144,8 @@ function handleInboundCommand(envelope: Record<string, unknown>): void {
 	if (missingFields.length > 0) {
 		const reason = `Command ${commandName} is missing required fields: ${missingFields.join(', ')}`;
 		console.warn(reason);
-		setStatus(reason, true);
+		setStatus(t('missing_command_fields_status', 'Command {command} is missing required fields: {fields}')
+			.replace('{command}', commandName).replace('{fields}', missingFields.join(', ')), true);
 		reportUiFailure(commandId, reason);
 		return;
 	}
@@ -153,11 +154,11 @@ function handleInboundCommand(envelope: Record<string, unknown>): void {
 		([field, expectedType]) => !matchesPayloadFieldType(payload[field], expectedType),
 	);
 	if (invalidTypes.length > 0) {
-		const reason = `Command ${commandName} has invalid field types: ${invalidTypes
-			.map(([field, expectedType]) => `${field} (expected ${expectedType})`)
-			.join(', ')}`;
+		const fields = invalidTypes.map(([field, expectedType]) => `${field} (expected ${expectedType})`).join(', ');
+		const reason = `Command ${commandName} has invalid field types: ${fields}`;
 		console.warn(reason);
-		setStatus(reason, true);
+		setStatus(t('invalid_command_fields_status', 'Command {command} has invalid field types: {fields}')
+			.replace('{command}', commandName).replace('{fields}', fields), true);
 		reportUiFailure(commandId, reason);
 		return;
 	}
@@ -195,7 +196,7 @@ function handleInboundCommand(envelope: Record<string, unknown>): void {
 	} else {
 		console.warn(`Unknown command: ${commandName}`);
 		setStatus(
-			t('unknown_command_status', `Unknown command: ${commandName}`),
+			t('unknown_command_status', 'Unknown command: {command}').replace('{command}', commandName),
 			true,
 		);
 		reportUiFailure(commandId, `Unknown command: ${commandName}`);

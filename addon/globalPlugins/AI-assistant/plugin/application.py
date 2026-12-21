@@ -2,16 +2,14 @@
 # pyright: reportMissingImports=false, reportUnknownMemberType=false, reportUnknownVariableType=false, reportUnknownArgumentType=false, reportUnknownParameterType=false
 from __future__ import annotations
 
-import builtins
 import threading
 import time
 from threading import Event, Timer
-from collections.abc import Callable
-from typing import Any, cast
+from typing import Any
 
-import addonHandler
 from logHandler import log
 
+from ..core.translation import _
 from ..config.state import (
 	ProviderState,
 	subscribe_litert_server_config_change,
@@ -61,13 +59,6 @@ from .types import PluginServices
 from .worker_supervisor import configure_worker_owner, shutdown_worker_owner
 
 
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
-
-
 _MODEL_LIST_LOADING_DELAY_SECONDS = 0.4
 
 
@@ -112,15 +103,16 @@ def _format_model_choice_label(provider_id: str, model: Any) -> str:
 class AIAssistantApplication:
 	def __init__(self, host: Any) -> None:
 		super().__init__()
-		addonHandler.initTranslation()
 		from ..utils.logger import attach_nvda_log_bridge
 
 		attach_nvda_log_bridge()
+		ui_language = "en"
 		try:
 			import languageHandler
 			from ..config.settings import register_language_resolver
 
 			register_language_resolver(languageHandler.getLanguage)
+			ui_language = languageHandler.getLanguage() or "en"
 		except Exception:
 			pass
 		log.debug("Browser Assistant plugin initializing")
@@ -143,7 +135,7 @@ class AIAssistantApplication:
 		set_runtime_selection_gate(self._local_lifecycle.gate)
 		from ..service.llama_operations import initialize_model_operations
 		initialize_model_operations()
-		self._worker_owner = configure_worker_owner()
+		self._worker_owner = configure_worker_owner(ui_language=ui_language)
 		self._services = build_plugin_services()
 		self._auto_start_active_local_provider()
 		self._last_provider_state = get_provider_state()

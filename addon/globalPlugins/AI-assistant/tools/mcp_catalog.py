@@ -8,6 +8,7 @@ import copy
 import threading
 from typing import Any
 
+from ..core.translation import _
 from ..config.mcp_servers import McpServerConfig
 from .definition import ToolDefinition
 from .errors import ToolProviderError
@@ -152,9 +153,9 @@ class McpCatalogService:
 		provider_id = self.provider_id(server_id)
 		with self._state_lock:
 			if self._closed or (_expected_revision is not None and self._server_revisions.get(server_id, 0) != _expected_revision):
-				raise ToolProviderError("MCP startup was superseded", safe_message="The external tool connection changed.")
+				raise ToolProviderError("MCP startup was superseded", safe_message=_('The external tool connection changed.'))
 			if server_id in self._connecting_servers or server_id in self._connected_servers:
-				raise ToolProviderError("MCP connection already active", safe_message="The external tool server is already connecting or connected.")
+				raise ToolProviderError("MCP connection already active", safe_message=_('The external tool server is already connecting or connected.'))
 			revision = self._server_revisions.get(server_id, 0) + 1
 			self._server_revisions[server_id] = revision
 			self._connecting_servers.add(server_id)
@@ -167,7 +168,7 @@ class McpCatalogService:
 				definitions = self.refresh(server_id, timeout=timeout, _revision=revision, _allow_blocked=True)
 				with self._state_lock:
 					if self._closed or self._server_revisions.get(server_id, 0) != revision:
-						raise ToolProviderError("MCP connection changed during catalog discovery", safe_message="The external tool connection changed. Reconnect before using its tools.")
+						raise ToolProviderError("MCP connection changed during catalog discovery", safe_message=_('The external tool connection changed. Reconnect before using its tools.'))
 					self._blocked_servers.discard(server_id)
 					self._registry.set_provider_available(provider_id, True)
 					self._connected_servers.add(server_id)
@@ -197,7 +198,7 @@ class McpCatalogService:
 		with self._state_lock:
 			revision = self._server_revisions.get(server_id, 0) if _revision is None else _revision
 			if server_id in self._blocked_servers and not _allow_blocked:
-				raise ToolProviderError("MCP server is disconnected", safe_message="Reconnect the MCP server before refreshing its tools.")
+				raise ToolProviderError("MCP server is disconnected", safe_message=_('Reconnect the MCP server before refreshing its tools.'))
 		response = None
 		for attempt in range(3):
 			response = self._dispatch({"type": "mcp_list_tools", "server_id": server_id}, timeout, self._event_stop.is_set)
@@ -206,11 +207,11 @@ class McpCatalogService:
 			if not (isinstance(error, Mapping) and error.get("category") == "stale_catalog"):
 				break
 		else:
-			raise ToolProviderError("MCP catalog changed during each bounded refresh attempt", safe_message="The external tool catalog is changing. Try refreshing again.")
+			raise ToolProviderError("MCP catalog changed during each bounded refresh attempt", safe_message=_('The external tool catalog is changing. Try refreshing again.'))
 		assert response is not None
 		reply = self._require_manager_success(response)
 		if reply.get("server_id") != server_id:
-			raise ToolProviderError("MCP manager returned a mismatched server identity", safe_message="The external tool catalog could not be verified.")
+			raise ToolProviderError("MCP manager returned a mismatched server identity", safe_message=_('The external tool catalog could not be verified.'))
 		server_incarnation = reply.get("server_incarnation")
 		manager_session_id = reply.get("manager_session_id")
 		catalog_generation = reply.get("catalog_generation")
@@ -225,7 +226,7 @@ class McpCatalogService:
 			or not isinstance(tools, list)
 			or any(not isinstance(tool, Mapping) for tool in tools)
 		):
-			raise ToolProviderError("MCP manager returned an invalid catalog", safe_message="The external tool catalog could not be verified.")
+			raise ToolProviderError("MCP manager returned an invalid catalog", safe_message=_('The external tool catalog could not be verified.'))
 		definitions = tuple(
 			self._tool_definition(
 				tool,
@@ -244,7 +245,7 @@ class McpCatalogService:
 				or self._server_revisions.get(server_id, 0) != revision
 				or (server_id in self._blocked_servers and not _allow_blocked)
 			):
-				raise ToolProviderError("MCP catalog changed during refresh", safe_message="The external tool connection changed. Refresh its tools again.")
+				raise ToolProviderError("MCP catalog changed during refresh", safe_message=_('The external tool connection changed. Refresh its tools again.'))
 			return self._registry.replace_provider_catalog(provider_id, definitions, backend=backend)
 
 	def disconnect(self, server_id: str, *, timeout: float = 5.0) -> None:
@@ -264,7 +265,7 @@ class McpCatalogService:
 		"""Refresh a connected server and re-enable only its verified catalog."""
 		with self._state_lock:
 			if server_id not in self._connected_servers or server_id in self._blocked_servers:
-				raise ToolProviderError("MCP server is not connected", safe_message="Connect the MCP server before refreshing its tools.")
+				raise ToolProviderError("MCP server is not connected", safe_message=_('Connect the MCP server before refreshing its tools.'))
 			revision = self._server_revisions.get(server_id, 0)
 		definitions = self.refresh(server_id, timeout=timeout, _revision=revision)
 		with self._state_lock:
@@ -274,7 +275,7 @@ class McpCatalogService:
 				or server_id not in self._connected_servers
 				or server_id in self._blocked_servers
 			):
-				raise ToolProviderError("MCP server disconnected during refresh", safe_message="The MCP server disconnected while its tools were refreshing.")
+				raise ToolProviderError("MCP server disconnected during refresh", safe_message=_('The MCP server disconnected while its tools were refreshing.'))
 			self._registry.set_provider_available(self.provider_id(server_id), True)
 		return definitions
 
@@ -325,7 +326,7 @@ class McpCatalogService:
 		reply = self._require_manager_success(response)
 		servers = reply.get("servers")
 		if not isinstance(servers, list):
-			raise ToolProviderError("MCP status omitted server list", safe_message="MCP server status could not be refreshed.")
+			raise ToolProviderError("MCP status omitted server list", safe_message=_('MCP server status could not be refreshed.'))
 		active = {
 			item.get("server_id") for item in servers
 			if isinstance(item, Mapping) and item.get("connected") is True and isinstance(item.get("server_id"), str)
@@ -404,7 +405,7 @@ class McpCatalogService:
 			if self._closed:
 				raise ToolProviderError(
 					"MCP catalog service is closed",
-					safe_message="The external tool service is shutting down.",
+					safe_message=_('The external tool service is shutting down.'),
 				)
 
 	@staticmethod
@@ -444,7 +445,7 @@ class McpCatalogService:
 				str(response.get("error_message") or "MCP manager request failed"),
 				safe_message=manager_error_message(
 					response.get("error_code"),
-					fallback="The external tool connection failed.",
+					fallback=_('The external tool connection failed.'),
 				),
 				uncertain=bool(response.get("uncertain", False)),
 			)
@@ -456,7 +457,7 @@ class McpCatalogService:
 				f"MCP manager rejected catalog operation ({category})",
 				safe_message=manager_error_message(
 					category,
-					fallback="The external tool connection or catalog could not be updated.",
+					fallback=_('The external tool connection or catalog could not be updated.'),
 				),
 				uncertain=bool(reply.get("uncertain", False)) if isinstance(reply, Mapping) else True,
 			)
@@ -482,7 +483,7 @@ def _normalize_mcp_schema(value: Any, field: str) -> Any:
 					if key == "$schema" and not root:
 						raise ToolProviderError(
 							f"MCP {field} declares a nested schema dialect",
-							safe_message=f"The external tool schema declares an unsupported nested dialect at {path}.",
+							safe_message=_('The external tool schema declares an unsupported nested dialect at {path}.').format(path=path),
 						)
 					reject_nested_dialect(child, f"{path}.{key}")
 			elif isinstance(node, list):
@@ -497,17 +498,17 @@ def _normalize_mcp_schema(value: Any, field: str) -> Any:
 				if key in _DRAFT_7_UNTRANSLATED_ASSERTIONS:
 					raise ToolProviderError(
 						f"MCP {field} uses Draft 7 keyword {key!r} whose semantics are not mapped",
-						safe_message=f"The external tool schema uses unsupported Draft 7 validation at {path}.{key}.",
+						safe_message=_('The external tool schema uses unsupported Draft 7 validation at {path}.{key}.').format(path=path, key=key),
 					)
 				if key == "items" and isinstance(child, list):
 					raise ToolProviderError(
 						f"MCP {field} uses Draft 7 tuple validation",
-						safe_message=f"The external tool schema uses unsupported Draft 7 tuple validation at {path}.items.",
+						safe_message=_('The external tool schema uses unsupported Draft 7 tuple validation at {path}.items.').format(path=path),
 					)
 				if key == "$schema" and child != _DRAFT_7_URI:
 					raise ToolProviderError(
 						f"MCP {field} contains a conflicting nested schema dialect",
-						safe_message=f"The external tool schema contains an unsupported nested dialect at {path}.",
+						safe_message=_('The external tool schema contains an unsupported nested dialect at {path}.').format(path=path),
 					)
 				inspect(child, f"{path}.{key}")
 		elif isinstance(node, list):

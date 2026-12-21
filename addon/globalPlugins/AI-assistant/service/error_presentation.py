@@ -1,11 +1,10 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
-import builtins
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import cast
 
+from ..core.translation import _
 from ..context.budget import ContextBudgetError, ContextOverflowError
 from ..providers.error_mapping import (
 	ErrorSuggestion,
@@ -18,13 +17,7 @@ from ..providers.interfaces import (
 	UnsupportedModelError,
 )
 
-
-def _translate(message: str) -> str:
-	return message
-
-
 Translator = Callable[[str], str]
-_ = cast(Translator, getattr(builtins, "_", _translate))
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,15 +26,6 @@ class ErrorPresentation:
 	message: str
 	is_internal: bool = False
 	diagnostic_id: str | None = None
-
-
-def _make_presentation(_title: str, suggestion: ErrorSuggestion, translate: Translator) -> ErrorPresentation:
-	"""Build an ``ErrorPresentation`` from an ``ErrorSuggestion``."""
-	return ErrorPresentation(
-		title=translate(suggestion.summary),
-		message=translate(suggestion.detail),
-		is_internal=not suggestion.actionable,
-	)
 
 
 def _is_connection_refused(message: str) -> bool:
@@ -137,7 +121,7 @@ def present_error(
 		# Try to find a status code on the error object for a better suggestion.
 		status_code = getattr(error, "status_code", None)
 		if isinstance(status_code, int):
-			suggestion = suggest_for_status(status_code, fallback_detail=message_text or None)
+			suggestion = suggest_for_status(status_code, fallback_detail=message_text or None, translate=translate)
 		elif _is_connection_refused(message_text):
 			suggestion = ErrorSuggestion(
 				# TRANSLATORS: Summary shown when the local AI model server is unreachable.
@@ -155,8 +139,11 @@ def present_error(
 				summary=translate("Provider request failed"),
 				detail=message_text or translate("The selected provider could not complete the request."),
 			)
-		# TRANSLATORS: Title shown when a provider request fails.
-		return _make_presentation(translate("Provider request failed"), suggestion, translate)
+		return ErrorPresentation(
+			title=suggestion.summary,
+			message=suggestion.detail,
+			is_internal=not suggestion.actionable,
+		)
 
 	# ── Fallback — unexpected internal error ──
 	return ErrorPresentation(

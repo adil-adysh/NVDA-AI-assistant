@@ -61,7 +61,7 @@ def build_llama_server_args(
 	"""
 	model = str(model or "").strip()
 	if not model and models_preset is None:
-		raise LlamaServerError("A GGUF model or Hugging Face model reference is required")
+		raise LlamaServerError(_("A GGUF model or Hugging Face model reference is required"))
 	args = ["--host", host, "--port", str(port)]
 	if models_preset is not None:
 		args.extend(["--models-preset", str(models_preset)])
@@ -355,7 +355,7 @@ class LlamaServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LlamaServerError("Worker process is not available")
+			raise LlamaServerError(_("Worker process is not available"))
 
 		cmd = {
 			"type": "llama_ensure_ready",
@@ -446,7 +446,7 @@ class LlamaServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LlamaServerError("Worker process is not available")
+			raise LlamaServerError(_("Worker process is not available"))
 
 		cmd = {
 			"type": "llama_restart",
@@ -516,7 +516,7 @@ class LlamaServerSupervisor:
 
 		client = self._get_worker_client(start=True)
 		if client is None:
-			raise LlamaServerError("Worker process is not available")
+			raise LlamaServerError(_("Worker process is not available"))
 
 		cmd = {
 			"type": "llama_adopt",
@@ -546,7 +546,7 @@ class LlamaServerSupervisor:
 	) -> bool:
 		status = self.status(refresh=True)
 		if not status.is_running and not status.is_adopted:
-			raise LlamaServerError("llama-server exited before becoming ready")
+			raise LlamaServerError(_("llama-server exited before becoming ready"))
 		if not self.is_healthy():
 			started_at = time.monotonic()
 			deadline = started_at + timeout
@@ -563,7 +563,7 @@ class LlamaServerSupervisor:
 							on_progress(message)
 				status = self.status(refresh=True)
 				if not status.is_running and not status.is_adopted:
-					raise LlamaServerError("llama-server exited before becoming ready")
+					raise LlamaServerError(_("llama-server exited before becoming ready"))
 				if self.is_healthy():
 					log.info(
 						"llama-server became healthy at %s (elapsed_ms=%d)",

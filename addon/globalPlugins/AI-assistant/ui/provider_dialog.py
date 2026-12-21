@@ -18,13 +18,12 @@ indicators.
 
 from __future__ import annotations
 
-import builtins
 from collections.abc import Callable
-from typing import cast
 
 import wx
 from gui import guiHelper
 
+from ..core.translation import _
 from ..config.settings import get_enabled_providers
 from ..providers.registry import (
 	ProviderAction,
@@ -42,13 +41,6 @@ from ..service.error_reporter import ErrorContext, error_reporter
 from .download_progress import DownloadProgressDialog
 from .model_manager import open_model_manager
 from .provider_configure import build_configure_dialog
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 class ProviderManagementDialog(wx.Dialog):

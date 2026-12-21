@@ -112,6 +112,7 @@ class WorkerSupervisor:
 		max_backoff_seconds: float = 10.0,
 		auto_restart: bool = True,
 		on_circuit_breaker_tripped: Callable[[str], None] | None = None,
+		ui_language: str = "en",
 	) -> None:
 		self.cmd_pipe_name = cmd_pipe_name
 		self.evt_pipe_name = evt_pipe_name
@@ -124,6 +125,7 @@ class WorkerSupervisor:
 		self.max_backoff_seconds = max_backoff_seconds
 		self.auto_restart = auto_restart
 		self.on_circuit_breaker_tripped = on_circuit_breaker_tripped
+		self.ui_language = ui_language
 		self.worker_python_path = Path(sys.executable)
 
 		# Locate worker entrypoint
@@ -237,6 +239,8 @@ class WorkerSupervisor:
 			"--log-level",
 			"DEBUG",
 		]
+		if module_launch:
+			cmd.extend(["--ui-language", self.ui_language])
 
 		creationflags = 0
 		startupinfo = None
@@ -693,7 +697,7 @@ class LazyWorkerOwner:
 			return self._shutdown_thread
 
 
-def configure_worker_owner(*, start_on_startup: bool = False) -> LazyWorkerOwner:
+def configure_worker_owner(*, start_on_startup: bool = False, ui_language: str = "en") -> LazyWorkerOwner:
 	"""Register a passive owner; optional worker prelaunch is independent of servers."""
 	global _worker_owner, _worker_shutdown
 	if _worker_owner is not None:
@@ -703,6 +707,7 @@ def configure_worker_owner(*, start_on_startup: bool = False) -> LazyWorkerOwner
 	_worker_owner = LazyWorkerOwner(WorkerSupervisor(
 		cmd_pipe_name=rf"\\.\pipe\nvda_ai_worker_cmd_{token}",
 		evt_pipe_name=rf"\\.\pipe\nvda_ai_worker_evt_{token}",
+		ui_language=ui_language,
 	))
 	if start_on_startup:
 		_worker_owner.start_in_background()

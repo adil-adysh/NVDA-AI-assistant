@@ -11,6 +11,7 @@ from typing import Any
 from logHandler import log
 from PIL import ImageGrab
 
+from ..core.translation import _
 from ..config.settings import get_image_format, get_image_max_side, get_image_quality
 from .objects import (
 	clip_location_to_containers,
@@ -248,7 +249,7 @@ def _capture_region_and_metadata() -> (
 			_describe_object(nav_obj) if nav_obj is not None else "None",
 			_describe_object(fg_obj) if fg_obj is not None else "None",
 		)
-		raise RuntimeError("Unable to resolve usable bounds for the current focused object.")
+		raise RuntimeError(_("Unable to resolve usable bounds for the current focused object."))
 	capture_obj, location, capture_source = resolved
 
 	left, top, width, height = location
@@ -258,7 +259,7 @@ def _capture_region_and_metadata() -> (
 		bbox = (left, top, left + width, top + height)
 		image = ImageGrab.grab(bbox=bbox)
 	except Exception as e:
-		raise RuntimeError(f"Failed to capture the focused object region: {e}") from e
+		raise RuntimeError(_('Failed to capture the focused object region: {e}').format(e=e)) from e
 	# Convert to bytes
 	buffer = BytesIO()
 	image.save(buffer, format="PNG")

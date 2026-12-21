@@ -10,6 +10,7 @@ try:
 except Exception:  # pragma: no cover
 	treeInterceptorHandler = None
 
+from ...core.translation import _
 from ...context.types import BrowserExtractionSnapshot
 from .base import TreeExtractor
 from .browser_candidates import BrowserCandidateProvider
@@ -192,7 +193,7 @@ class BrowserAwarePageExtractor(TreeExtractor):
 			return bestEffortSnapshot
 
 		raise PageExtractionError(
-			"Unable to read enough text from the current page. Move focus into the document and try again."
+			_("Unable to read enough text from the current page. Move focus into the document and try again.")
 		)
 
 

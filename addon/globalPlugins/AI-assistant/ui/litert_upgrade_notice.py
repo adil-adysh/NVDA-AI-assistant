@@ -2,26 +2,18 @@
 """Release-scoped, modeless LiteRT-LM runtime upgrade notice."""
 from __future__ import annotations
 
-import builtins
-from collections.abc import Callable
-from typing import cast
 
 import addonHandler
 import gui
 import wx
 
+from ..core.translation import _
 from ..config.settings import (
 	get_enabled_providers,
 	get_litert_upgrade_notice_suppressed_version,
 	set_litert_upgrade_notice_suppressed_version,
 )
 
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 _active_notice: wx.Dialog | None = None
 
 

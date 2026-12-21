@@ -28,6 +28,7 @@ from typing import Any
 import logging
 import re
 
+from ...core.translation import _
 from ..interfaces import DownloadCancelledError, ProgressCallback
 from ...core.runtime_upgrade import litert_package_checksums
 from .config import RuntimeConfig
@@ -122,7 +123,7 @@ class RuntimeDownloadService:
 			return runtime_path
 
 		if on_progress:
-			on_progress(f"Downloading {runtime} {version}...")
+			on_progress(_("Downloading {runtime} {version}...").format(runtime=runtime, version=version))
 
 		download_url = url or self._url_builder(config)
 
@@ -132,7 +133,7 @@ class RuntimeDownloadService:
 				from ...plugin.worker_supervisor import get_worker_client_for_operation
 				client = get_worker_client_for_operation()
 			except Exception as exc:
-				raise RuntimeDownloadError(f"Worker startup failed: {exc}") from exc
+				raise RuntimeDownloadError(_('Worker startup failed: {exc}').format(exc=exc)) from exc
 
 		if client is not None:
 			try:
@@ -155,7 +156,7 @@ class RuntimeDownloadService:
 			except (DownloadCancelledError, RuntimeDownloadError):
 				raise
 			except Exception as exc:
-				raise RuntimeDownloadError(f"Worker runtime download failed: {exc}") from exc
+				raise RuntimeDownloadError(_('Worker runtime download failed: {exc}').format(exc=exc)) from exc
 
 		# Download to a temporary file with byte-level progress
 		try:
@@ -176,7 +177,7 @@ class RuntimeDownloadService:
 			raise
 		except Exception as exc:
 			raise RuntimeDownloadError(
-				f"Failed to download {runtime} {version} from {download_url}: {exc}"
+				_('Failed to download {runtime} {version} from {download_url}: {exc}').format(runtime=runtime, version=version, download_url=download_url, exc=exc)
 			) from exc
 
 		try:
@@ -205,7 +206,7 @@ class RuntimeDownloadService:
 				continue
 			if (candidate / "manifest.json").exists():
 				return candidate
-		raise RuntimeDownloadError("ZIP is missing manifest.json")
+		raise RuntimeDownloadError(_("ZIP is missing manifest.json"))
 
 	@staticmethod
 	def _verify_manifest(
@@ -223,7 +224,7 @@ class RuntimeDownloadService:
 		if manifest.platform != platform:
 			errors.append(f"expected platform '{platform}', got '{manifest.platform}'")
 		if errors:
-			raise RuntimeDownloadError(f"Manifest validation failed: {'; '.join(errors)}")
+			raise RuntimeDownloadError(_('Manifest validation failed: {errors}').format(errors='; '.join(errors)))
 
 	@staticmethod
 	def _verify_file_hashes(
@@ -234,11 +235,11 @@ class RuntimeDownloadService:
 		for rel_path, expected_hash in files.items():
 			full_path = root / rel_path
 			if not full_path.exists():
-				raise RuntimeDownloadError(f"Missing file in bundle: {rel_path}")
+				raise RuntimeDownloadError(_('Missing file in bundle: {rel_path}').format(rel_path=rel_path))
 			actual_hash = hashlib.sha256(full_path.read_bytes()).hexdigest()
 			if actual_hash != expected_hash:
 				raise RuntimeDownloadError(
-					f"SHA-256 mismatch for {rel_path}: expected {expected_hash}, got {actual_hash}"
+					_('SHA-256 mismatch for {rel_path}: expected {expected_hash}, got {actual_hash}').format(rel_path=rel_path, expected_hash=expected_hash, actual_hash=actual_hash)
 				)
 
 	@staticmethod
@@ -280,7 +281,7 @@ class RuntimeDownloadService:
 		runtime_path = get_runtime_path(runtime, version)
 
 		if on_progress:
-			on_progress(f"Extracting {runtime} {version}...")
+			on_progress(_("Extracting {runtime} {version}...").format(runtime=runtime, version=version))
 
 		with tempfile.TemporaryDirectory(prefix=f"{runtime}_extract_") as tmp_dir:
 			tmp_path = Path(tmp_dir)
@@ -289,7 +290,7 @@ class RuntimeDownloadService:
 				zf.extractall(tmp_path)
 
 			if not any(tmp_path.iterdir()):
-				raise RuntimeDownloadError("ZIP was empty")
+				raise RuntimeDownloadError(_("ZIP was empty"))
 
 			extracted_root = self._resolve_manifest_root(tmp_path)
 
@@ -299,14 +300,14 @@ class RuntimeDownloadService:
 			self._verify_manifest(manifest, runtime, version, platform)
 
 			if on_progress:
-				on_progress(f"Verifying {runtime} {version}...")
+				on_progress(_("Verifying {runtime} {version}...").format(runtime=runtime, version=version))
 			files = litert_package_checksums(extracted_root, version) if runtime == "litert-lm" else manifest.files
 			self._verify_file_hashes(extracted_root, files)
 
 			self._atomic_move(extracted_root, runtime_path)
 
 		if on_progress:
-			on_progress(f"{runtime} {version} ready")
+			on_progress(_("{runtime} {version} ready").format(runtime=runtime, version=version))
 
 		log.info("Runtime %s %s extracted to %s", runtime, version, runtime_path)
 		return runtime_path
@@ -417,14 +418,14 @@ def _download_url_resume(
 			if supports_range:
 				match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+|\*)", resp.headers.get("Content-Range", ""))
 				if match is None or int(match[1]) != resume_from or int(match[2]) < resume_from:
-					raise RuntimeDownloadError("Partial response does not match requested byte offset")
+					raise RuntimeDownloadError(_("Partial response does not match requested byte offset"))
 				range_length = int(match[2]) - int(match[1]) + 1
 				if content_length is not None and content_length != range_length:
-					raise RuntimeDownloadError("Content-Length does not match Content-Range")
+					raise RuntimeDownloadError(_("Content-Length does not match Content-Range"))
 				content_length = range_length
 				total_size = int(match[3]) if match[3] != "*" else resume_from + range_length
 				if int(match[2]) >= total_size:
-					raise RuntimeDownloadError("Content-Range exceeds advertised file size")
+					raise RuntimeDownloadError(_("Content-Range exceeds advertised file size"))
 
 			mode = "ab" if resume_from > 0 else "wb"
 			downloaded_this_session = 0
@@ -516,5 +517,5 @@ def _download_url_resume(
 
 	# Exhausted retries
 	raise RuntimeDownloadError(
-		f"Download failed after {_MAX_RETRIES + 1} attempts: {last_error}"
+		_('Download failed after {attempts} attempts: {last_error}').format(attempts=_MAX_RETRIES + 1, last_error=last_error)
 	) from last_error

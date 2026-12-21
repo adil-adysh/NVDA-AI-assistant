@@ -1,13 +1,11 @@
 """Keyboard-accessible MCP server and per-tool permission controls."""
 from __future__ import annotations
 
-import builtins
 from collections.abc import Callable
-from typing import cast
 
-import addonHandler
 import wx
 
+from ..core.translation import _
 from ..config.mcp_servers import McpServerConfig
 from ..config.settings import (
 	get_mcp_approved_tool_ids,
@@ -30,9 +28,6 @@ from .mcp_tool_view import (
 	visible_definitions,
 )
 from .task_runner import TaskHandle, background_tasks
-
-addonHandler.initTranslation()
-_ = cast(Callable[[str], str], getattr(builtins, "_", lambda value: value))
 
 
 class _ServerEditor(wx.Dialog):

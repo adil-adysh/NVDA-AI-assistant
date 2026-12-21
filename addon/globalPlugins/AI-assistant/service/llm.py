@@ -194,7 +194,7 @@ class ProviderLLMService:
 				stream_handler=stream_adapter if _use_streaming else None,
 			), request_type="chat")
 
-		emit("llm_request", f"Generating response with {self.provider_name()}...")
+		emit("llm_request", _("Generating response with {provider}...").format(provider=self.provider_name()))
 		response = request()
 		assistant_message = build_assistant_message(text=response.text, tool_calls=response.tool_calls)
 		generated_messages.append(assistant_message)
@@ -218,7 +218,7 @@ class ProviderLLMService:
 			# servers reject the follow-up request (tool result without a
 			# matching assistant tool-call message).
 			canonical_messages.append(assistant_message)
-			emit("tool_execution", f"Executing {len(response.tool_calls)} tool call(s)...")
+			emit("tool_execution", _("Executing {count} tool call(s)...").format(count=len(response.tool_calls)))
 			tool_messages: list[ToolExecutionResult] = []
 			for tool_call in response.tool_calls:
 				check_cancelled()
@@ -233,8 +233,8 @@ class ProviderLLMService:
 			canonical_tool_messages = self._convert_tool_messages(tool_messages)
 			canonical_messages.extend(canonical_tool_messages)
 			generated_messages.extend(canonical_tool_messages)
-			emit("tool_execution", "Tool execution complete.")
-			emit("llm_request", f"Continuing response with {self.provider_name()}...")
+			emit("tool_execution", _("Tool execution complete."))
+			emit("llm_request", _("Continuing response with {provider}...").format(provider=self.provider_name()))
 			response = request()
 			assistant_message = build_assistant_message(text=response.text, tool_calls=response.tool_calls)
 			generated_messages.append(assistant_message)

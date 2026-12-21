@@ -7,6 +7,7 @@ from typing import Any
 
 from ..context.pipeline import ContextPipeline
 from ..core.events import ProgressEvent, ProgressHandler
+from ..core.translation import _
 from ..service import LLMService
 from ..service.error_presentation import present_error
 from .base import UseCase
@@ -71,7 +72,7 @@ class UseCaseEngine:
 			if progress is not None:
 				progress(ProgressEvent(stage=stage, message=message))
 
-		emit("start", f"Starting {use_case_id}")
+		emit("start", _("Starting AI request..."))
 		try:
 			use_case = self._use_case_map.get(use_case_id)
 			if use_case is None:
@@ -98,5 +99,5 @@ class UseCaseEngine:
 				meta["result_actions"] = True
 				result = dataclasses.replace(result, metadata=meta)
 
-		emit("complete", result.message or f"{use_case_id} complete")
+		emit("complete", result.message or _("AI request complete."))
 		return result

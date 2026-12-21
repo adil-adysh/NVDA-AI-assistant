@@ -17,6 +17,7 @@ from uuid import uuid4
 if TYPE_CHECKING:
 	from collections.abc import Callable
 
+from ...core.translation import _
 from ...core.job.client import JobClient, WorkerClient
 from ...core.job.dto import (
 	JobProgress,
@@ -122,20 +123,20 @@ class WorkerDownloadClient:
 				if cancel_event and cancel_event.is_set():
 					client.cancel_job(job_id)
 					done_event.wait(timeout=2.0)
-					raise DownloadCancelledError(f"Model download cancelled for {name}")
+					raise DownloadCancelledError(_('Model download cancelled for {name}').format(name=name))
 
 				if time.time() > deadline:
 					client.cancel_job(job_id)
-					raise ModelDownloadError(f"Model download timed out after {timeout_seconds}s")
+					raise ModelDownloadError(_('Model download timed out after {timeout_seconds}s').format(timeout_seconds=timeout_seconds))
 
 				done_event.wait(timeout=0.1)
 
 			if not final_result:
-				raise ModelDownloadError("Job completed without result frame")
+				raise ModelDownloadError(_("Job completed without result frame"))
 
 			res = final_result[0]
 			if res.status == JobStatus.CANCELLED:
-				raise DownloadCancelledError(f"Model download cancelled for {name}")
+				raise DownloadCancelledError(_('Model download cancelled for {name}').format(name=name))
 			if res.status != JobStatus.COMPLETED:
 				raise ModelDownloadError(
 					res.error_message or f"Download failed with status {res.status}"
@@ -205,22 +206,22 @@ class WorkerDownloadClient:
 				if cancel_event and cancel_event.is_set():
 					client.cancel_job(job_id)
 					done_event.wait(timeout=2.0)
-					raise DownloadCancelledError(f"Runtime download cancelled for {runtime} {version}")
+					raise DownloadCancelledError(_('Runtime download cancelled for {runtime} {version}').format(runtime=runtime, version=version))
 
 				if time.time() > deadline:
 					client.cancel_job(job_id)
 					raise RuntimeDownloadError(
-						f"Runtime download timed out after {timeout_seconds}s"
+						_('Runtime download timed out after {timeout_seconds}s').format(timeout_seconds=timeout_seconds)
 					)
 
 				done_event.wait(timeout=0.1)
 
 			if not final_result:
-				raise RuntimeDownloadError("Job completed without result frame")
+				raise RuntimeDownloadError(_("Job completed without result frame"))
 
 			res = final_result[0]
 			if res.status == JobStatus.CANCELLED:
-				raise DownloadCancelledError(f"Runtime download cancelled for {runtime} {version}")
+				raise DownloadCancelledError(_('Runtime download cancelled for {runtime} {version}').format(runtime=runtime, version=version))
 			if res.status != JobStatus.COMPLETED:
 				raise RuntimeDownloadError(
 					res.error_message or f"Runtime download failed with status {res.status}"

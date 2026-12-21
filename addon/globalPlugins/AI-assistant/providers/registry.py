@@ -24,13 +24,13 @@ The name ``ProviderLifecycleState`` deliberately avoids colliding with
 
 from __future__ import annotations
 
-import builtins
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any, cast
+from typing import Any
 
+from ..core.translation import _
 from ..config.settings import (
 	build_provider_config,
 	get_enabled_providers,
@@ -44,13 +44,6 @@ from .adapters.openai_compat import OpenAICompatProvider
 from .litert_manager import LiteRTModelManager
 from .model_manager import CloudModelManagerAdapter, ModelManagerProvider
 from .policy import PROVIDER_POLICIES, ProviderPolicy, get_provider_policy
-
-
-def _translate(message: str) -> str:
-	return message
-
-
-_ = cast(Callable[[str], str], getattr(builtins, "_", _translate))
 
 
 #: Canonical provider IDs in display/cycle order.
@@ -300,6 +293,8 @@ def get_provider_capabilities(provider_id: str) -> ProviderCapabilities:
 def provider_display_name(provider_id: str) -> str:
 	"""Return the human-readable name for *provider_id*."""
 	normalized = str(provider_id or "").strip().lower()
+	if normalized == "llama-cpp-server":
+		return _("llama.cpp (advanced)")
 	return _(_PROVIDER_NAMES.get(normalized, normalized))
 
 

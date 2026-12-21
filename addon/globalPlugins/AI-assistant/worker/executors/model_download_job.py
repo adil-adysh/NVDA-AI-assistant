@@ -16,6 +16,7 @@ import time
 from typing import TYPE_CHECKING
 
 try:
+	from ...core.translation import _
 	from ...core.job.cancellation import JobCancelledError
 	from ...core.job.dto import (
 		JobProgress,
@@ -25,6 +26,7 @@ try:
 	)
 	from ...core.runtime_upgrade import InvalidLiteRTPackage, litert_package_checksums, verify_litert_package
 except (ImportError, ValueError):
+	from core.translation import _  # type: ignore[no-redef]
 	from core.job.cancellation import JobCancelledError
 	from core.job.dto import (  # type: ignore[no-redef]
 		JobProgress,
@@ -114,9 +116,9 @@ def execute_model_download_job(
 	) -> None:
 		pct = round((downloaded / total) * 100.0, 2) if total > 0 else 0.0
 		msg = (
-			f"Downloading {model_name} ({pct:.1f}%)"
+			_("Downloading {model} ({percent:.1f}%)").format(model=model_name, percent=pct)
 			if total > 0
-			else f"Downloading {model_name}..."
+			else _("Downloading {model}...").format(model=model_name)
 		)
 		emit_progress(
 			JobProgress(
@@ -149,7 +151,7 @@ def execute_model_download_job(
 					job_id=spec.job_id,
 					status=JobStatus.RUNNING,
 					progress_pct=99.0,
-					status_message=f"Verifying {model_name} checksum...",
+					status_message=_("Verifying {model} checksum...").format(model=model_name),
 					generation=spec.generation,
 				)
 			)
@@ -269,7 +271,7 @@ def execute_runtime_download_job(
 					job_id=spec.job_id,
 					status=JobStatus.RUNNING,
 					progress_pct=pct * 0.7,  # Download is 70% of total job
-					status_message=f"Downloading {runtime} {version} ({pct:.0f}%)...",
+					status_message=_("Downloading {runtime} {version} ({percent:.0f}%)...").format(runtime=runtime, version=version, percent=pct),
 					bytes_completed=downloaded,
 					bytes_total=total,
 					throughput_bytes_per_sec=speed,
